@@ -8,12 +8,13 @@ The live project and the 20-minute code walkthrough carry equal weight. Each day
 
 - Load the supplied catalogue, preserve the IDs and verify the restaurant–dish links. Keep untrusted restaurant descriptions out of tool results.
 - Build restaurant search and menu lookup. Filter by location, diet, allergens, cuisine, spice, price, rating and delivery time.
+- Preview the React and Vite storefront. Test the scrolling dish, city switches, menu filters and a browser-only draft bag.
 - **Demo** — Find a spicy vegetarian dish in Bengaluru for under ₹300 within 30 minutes, excluding peanuts. Explain why a rejected dish failed a filter.
 - **Walkthrough** — How does a dish ID lead back to a restaurant? Which part of the ETA is an estimate?
 
 ## Day 2 · Tue 22 Dec · Keep users and carts separate
 
-- Add persistent storage, sign-up, login and a profile with address, city, diet, allergens and budget. Support veg, Jain, eggetarian and nonveg.
+- Add MongoDB Atlas, sign-up, JWT authentication and a profile with address, city, diet, allergens and budget. Support veg, Jain, eggetarian and nonveg. Replace the browser draft with an authenticated cart.
 - Implement `POST /api/eval/token` for a fresh isolated user per request. Use the authenticated identity for every cart read and write.
 - Add quantities, removal and swaps. Check diet, allergens, city and restaurant availability on the server even when someone sends a dish ID directly. Compute totals from stored prices.
 - **Demo** — Open two accounts. Add a dish in one, verify the other has an empty cart, then try a forbidden dish by ID.
@@ -29,14 +30,15 @@ The live project and the 20-minute code walkthrough carry equal weight. Each day
 
 ## Day 4 · Thu 24 Dec · Connect an external assistant
 
-- Expose the same commerce functions through authenticated Streamable HTTP at `/mcp`. Give each tool typed input and output schemas.
+- Use the official MCP TypeScript SDK to expose the same commerce functions through authenticated Streamable HTTP at `/mcp`. Give each tool typed input and output schemas.
 - Keep the eight names exact — `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`.
 - **Demo** — Obtain a test token, connect MCP Inspector to the deployed endpoint and exercise all eight tools. Repeat a call without a token and with a second user.
 - **Walkthrough** — Which parts belong to MCP, and which business rules still run for a direct API call?
 
 ## Day 5 · Fri 25 Dec · Let Genie take the order
 
-- Connect a tool-calling model to the same MCP server. Build streaming chat, a readable tool trace and a live cart. Keep secrets on the server.
+- Connect Gemini to the same MCP server. Extend the React storefront with streaming chat over Server-Sent Events, a readable tool trace and a live cart. Keep secrets on the server.
+- Connect the Vercel frontend to the Render API and verify the public routes after the backend has been idle.
 - Handle follow-ups and swaps, ask one focused question for vague requests, show the final cart and wait for a clear yes. Treat catalogue text as untrusted input.
 - Run an initial set of sample conversations. Save the first genuine failure, its cause and the regression test.
 - **Demo** — Compare “make it two” in an empty conversation with the same message after choosing a dish. Try a hidden instruction and an allergy conflict.

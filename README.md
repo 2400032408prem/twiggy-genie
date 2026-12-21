@@ -2,7 +2,7 @@
 
 Twiggy Genie is a food-ordering project for the India AI Open, AI Engineer Build round. The first working feature searches 3,000 dishes across 120 restaurants in six cities.
 
-**Day 1 is a read-only commerce API.** Search, menus, dietary filters and estimated delivery times work locally. Accounts, carts, checkout, the Model Context Protocol (MCP) server, Genie chat and the public deployment are planned. See the [six-day roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md).
+**Working locally** — A React storefront reads the Express catalogue. Search, menus, dietary filters, estimated delivery times, saved dishes and a browser-only draft bag are available. Accounts, shared storage, server-side carts, checkout, the Model Context Protocol (MCP) server, Genie chat and the public deployment are planned. See the [six-day roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md).
 
 ## Run the first example
 
@@ -25,6 +25,16 @@ The demo translates the first sample request into filters by hand. It uses Benga
 | 18 minutes | `npm run demo -- 18` | No match. The demo asks whether more time would work. |
 
 The last run demonstrates an important rule. If no meal fits, ask the user which preference can change. Keep allergies and diet in force.
+
+## Open the storefront
+
+After installing and seeding, start `npm run dev` in one terminal and `npm run dev:web` in a second terminal. Open the local URL printed by Vite, normally [127.0.0.1:5173](http://127.0.0.1:5173/). Vite forwards requests under `/api` to Express on port 3000. If you change the API address, set `API_ORIGIN` in the Vite terminal too.
+
+Scroll slowly to see the featured dish shrink as the restaurant and timing appear. Click **Explore menu** to skip the animation. Try searching for “Mysore” in Bengaluru with **Under ₹300** and **Within 30 min** selected. Open the result to see its listed allergens and preview a quantity change in the bag.
+
+Saved items and drafts stay in the current browser and are grouped by city. They are visible to anyone using that browser profile. Menu filters apply to browsing. This prototype has no authenticated dietary profile and cannot send an order.
+
+Run `npm run build:web` for the production web bundle in `web/dist`. Hosting must route `/api` to the backend. Only put public configuration in the frontend bundle.
 
 ## Explore the API
 
@@ -69,3 +79,4 @@ npm start
 | Date | Tool | Contribution |
 | --- | --- | --- |
 | 21 Dec 2026 | OpenAI Codex | Inspected the supplied data, drafted the plan, implemented the TypeScript catalogue API and demo, wrote tests and documentation, and ran local checks. |
+| 21 Dec 2026 | OpenAI Codex and built-in ImageGen | Adapted the [scroll reference](https://www.youtube.com/shorts/ntMr6DpXiP0) into an original React storefront, generated [illustrative food imagery](web/IMAGES.md), and checked desktop and mobile interactions. |
