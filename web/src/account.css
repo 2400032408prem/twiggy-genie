@@ -1,0 +1,79 @@
+.connecting { display: grid; justify-items: center; align-content: center; min-height: 100svh; gap: 18px; }
+.connecting img { width: 54px; }
+.actions { gap: clamp(14px,1.55vw,28px); }
+.account, .link, .signed-in, .line-actions, .choices, .choices button, .kitchen, .kitchen span,
+.swap-option, .mode { display: flex; align-items: center; }
+.account { gap: 6px; min-height: 40px; font-size: .96rem; letter-spacing: -.02em; }
+.account svg { width: 19px; }
+.turn .no-photo { width: 100%; }
+.turn .no-photo svg { width: 35%; height: auto; }
+.account-form { display: grid; gap: 15px; }
+.account-form label, .account-form legend { font-weight: 650; font-size: .88rem; }
+.account-form label { display: grid; gap: 6px; min-width: 0; }
+.account-form input, .account-form select {
+  width: 100%; min-width: 0; background: #fffefa; border: 1px solid #dacfc2; border-radius: 12px;
+  padding: 10px 12px; min-height: 43px; font-weight: 450; font-size: 1rem;
+}
+.account-form input:focus-visible, .account-form select:focus-visible { outline: 2px solid #da4c12; outline-offset: 1px; }
+.pair { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+.mode { gap: 4px; background: #f0e8dd; border-radius: 30px; padding: 4px; }
+.mode button { width: 50%; padding: 10px 2px; font-size: .92rem; border-radius: 30px; }
+.mode button[aria-pressed=true] { color: white; background: var(--ink); cursor: default; }
+.signed-in, .kitchen { justify-content: space-between; gap: 12px; font-size: .92rem; margin-bottom: 5px; }
+.signed-in span { overflow-wrap: anywhere; }
+.link { gap: 5px; font-size: .88rem; color: #b3360c; white-space: nowrap; min-height: 30px; }
+.link:hover { text-decoration: underline; }
+.account-form fieldset, .account-form legend { padding: 0; margin: 0; border: none; min-width: 0; }
+.choices { flex-wrap: wrap; gap: 7px; margin: 9px 0 3px; }
+.choices button { justify-content: center; gap: 4px; border: 1px solid #d3c1b1; border-radius: 26px;
+  padding: 8px 13px; font-size: .88rem; text-transform: capitalize; font-weight: 520; }
+.choices button[aria-pressed=true] { background: #ffe1cc; color: #8b2f0e; border-color: #d1501a; }
+.account-form summary { cursor: pointer; font-size: .88rem; font-weight: 570; }
+.account-form details small { display: block; margin: 8px 0 12px; color: #65574e; }
+.warning { background: #ffe7d6; color: #852607; border-radius: 12px; padding: 12px 15px; font-size: .92rem; line-height: 1.45; }
+.warning + .warning, .subtotal + .warning, dl + .warning { margin-top: 10px; }
+.sheet .warning + .kitchen { margin-top: 18px; }
+.sheet button:disabled:not(.mode button) { opacity: .55; cursor: default; }
+.line-actions { gap: 16px; margin-top: 6px; }
+.line-actions button + button { color: #675749; }
+.kitchen { margin-bottom: 15px; }
+.kitchen span { gap: 5px; white-space: nowrap; }
+.sheet .subtotal { border-top: 1px solid #35180525; padding-top: 18px; margin-top: 0; }
+.bag-line { gap: 8px; }
+.bag-line strong, .kitchen strong { font-size: 1.05rem; letter-spacing: -.025em; }
+.bag-line small { color: #65574e; }
+.swap-option { width: 100%; text-align: left; gap: 12px; border-top: 1px solid #35180525; padding: 14px 0; }
+.swap-option:hover { color: #b3360c; }
+.swap-option small { display: block; margin-top: 4px; font-weight: 450; color: #675749; }
+.swap-option strong { margin-left: auto; }
+@media (max-width: 1220px) {
+  .account span { display: none; }
+  nav { position: static; transform: none; gap: 22px; }
+}
+@media (max-width: 960px) {
+  nav { display: none; }
+  .mobile-saved { display: grid; place-items: center; }
+  .mobile-saved svg { width: 19px; }
+}
+@media (max-width: 540px) {
+  .actions { gap: 11px; }
+  .account, .mobile-saved { min-height: 40px; min-width: 22px; }
+  .account { justify-content: center; }
+  .sheet .primary { padding: 15px 16px; }
+  .line-actions { gap: 12px; }
+  .stepper { gap: 8px; }
+}
+@media (max-width: 410px) {
+  .brand { font-size: 19px; }
+  .actions { gap: 8px; }
+  .city { font-size: .8rem; }
+  .pair { gap: 9px; }
+  .account-form input, .account-form select { padding-inline: 8px; }
+}
+@media (max-width: 379px) {
+  .brand em { display: none; }
+}
+@media (max-width: 355px) {
+  .city svg:last-child { display: none; }
+  .line-actions { display: grid; gap: 0; }
+}

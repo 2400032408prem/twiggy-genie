@@ -2,7 +2,7 @@
 
 Twiggy Genie is a food-ordering project for the India AI Open, AI Engineer Build round. The first working feature searches 3,000 dishes across 120 restaurants in six cities.
 
-**Working locally** — A React storefront reads the Express catalogue. Search, menus, dietary filters, estimated delivery times, saved dishes and a browser-only draft bag are available. Accounts, shared storage, server-side carts, checkout, the Model Context Protocol (MCP) server, Genie chat and the public deployment are planned. See the [six-day roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md).
+**Working locally** — The React storefront supports guest browsing, sign-up, sign-in, delivery profiles, personalized menus and a persistent bag per account. The Express API also issues isolated evaluation tokens. MongoDB runs locally for development or connects to Atlas with a private URI. Checkout, the order simulator, the Model Context Protocol (MCP) endpoint, Gemini chat and deployment are planned. See the [six-day roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md).
 
 ## Run the first example
 
@@ -26,19 +26,33 @@ The demo translates the first sample request into filters by hand. It uses Benga
 
 The last run demonstrates an important rule. If no meal fits, ask the user which preference can change. Keep allergies and diet in force.
 
+## Configure storage
+
+Copy [.env.example](.env.example) to `.env` if the file does not already exist. Keep it private. Generate a random `JWT_SECRET` with the command below, then save the result in `.env`. Without a local key, server restarts sign everyone out.
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
+
+- **Local development** — Leave `MONGODB_URI` blank. The first start downloads a MongoDB binary if needed. The API launches it on loopback and keeps the data under `data/mongo/` across restarts. Run one API instance against this directory at a time.
+- **MongoDB Atlas** — Put the cluster's driver connection string with the database user's credentials in `MONGODB_URI`. Set `MONGODB_DB` to a dedicated database (default `twiggy_genie`). Grant that user read/write access to this database and allow the API host's IP in Atlas. Restart the API. Switching databases leaves existing local accounts on this computer. The API stops on connection failure.
+- **Production** — Set `NODE_ENV=production`, `MONGODB_URI` and a random `JWT_SECRET` of at least 32 bytes in the backend environment. Set `HOST=0.0.0.0` on a hosted service that expects it. Serve the app over HTTPS and forward `/api` on the same origin for secure session cookies. Never use `VITE_` for secrets.
+
 ## Open the storefront
 
 After installing and seeding, start `npm run dev` in one terminal and `npm run dev:web` in a second terminal. Open the local URL printed by Vite, normally [127.0.0.1:5173](http://127.0.0.1:5173/). Vite forwards requests under `/api` to Express on port 3000. If you change the API address, set `API_ORIGIN` in the Vite terminal too.
 
 Scroll slowly to see the featured dish shrink as the restaurant and timing appear. Click **Explore menu** to skip the animation. Try searching for “Mysore” in Bengaluru with **Under ₹300** and **Within 30 min** selected. Open the result to see its listed allergens and preview a quantity change in the bag.
 
-Saved items and drafts stay in the current browser and are grouped by city. They are visible to anyone using that browser profile. Menu filters apply to browsing. This prototype has no authenticated dietary profile and cannot send an order.
+For a test login, choose **Sign in → Create account** with a unique email such as `demo-1@example.test`, a throwaway password of at least eight characters and a fictional delivery address. No email verification or shared password is required. Try Bengaluru, vegetarian, peanut excluded and a ₹500 budget. Select **Profile** to change those choices or sign out. On a phone, use the person icon.
+
+The bag follows the account across sign-ins. A swap keeps the quantity and combines duplicate lines. Clear incompatible items before changing city or diet. Budget warnings appear in the bag. Saved hearts remain browser-local, separated by account and filtered by city. Earlier guest drafts are ignored. No real or simulated orders can be sent yet.
 
 Run `npm run build:web` for the production web bundle in `web/dist`. Hosting must route `/api` to the backend. Only put public configuration in the frontend bundle.
 
 ## Explore the API
 
-Run `npm run dev` and open one of these local links. The server reads optional `HOST` and `PORT` overrides from `.env`. No credentials or model key are needed for this stage.
+Run `npm run dev` and open one of these local links. The server reads optional `HOST` and `PORT` overrides from `.env`. Public browsing needs no login or model key.
 
 - [Health and dataset counts](http://127.0.0.1:3000/api/health)
 - [The four matches for the first example](http://127.0.0.1:3000/api/restaurants?city=Bengaluru&diet=veg&allergens=peanut&minSpice=4&maxPrice=299&maxEta=30)
@@ -62,15 +76,49 @@ Both catalogue routes accept the following filters. Invalid or unknown parameter
 
 Cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. The filters use the supplied food labels. This simulator cannot verify ingredients or kitchen cross-contact.
 
+## Try the two-user demo
+
+With the API running, execute `npm run demo:cart` in a second terminal. The [script](scripts/demo-cart.ts) creates two temporary vegetarian accounts with identical preferences. Two dosas cost ₹686 in A's bag. B still sees an empty bag. Sending the IDs for chicken and a peanut-containing dish directly returns HTTP 422 and leaves A's bag unchanged. Set `API_ORIGIN` in the demo terminal if using another port.
+
+### Get a test token
+
+Send a JSON profile to `POST /api/eval/token`. Each call returns exactly `{"token":"…"}` for a new user with a fixed profile, an empty cart and a one-hour lifetime. A bearer token works on the protected HTTP routes below. The planned `/mcp` endpoint will use the same token. The following PowerShell example keeps it out of the console output.
+
+```powershell
+$api = 'http://127.0.0.1:3000/api'
+$profile = '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+$session = Invoke-RestMethod -Method Post -Uri "$api/eval/token" -ContentType 'application/json' -Body $profile
+$headers = @{ Authorization = "Bearer $($session.token)" }
+Invoke-RestMethod -Method Get -Uri "$api/cart" -Headers $headers
+```
+
+### Accounts and carts
+
+Send JSON for writes other than DELETE. Use the browser session cookie or an `Authorization: Bearer <token>` header. Successful login, signup, profile edits and cart mutations return the session view with `id`, `profile`, `revision`, `cart` and, for registered accounts, `email`. The browser sends `If-Match: "<id>:<revision>"` with edits. A stale write returns 409. Reload the session before deciding whether to retry.
+
+| Method and route | Input or response |
+| --- | --- |
+| `POST /api/auth/signup` | `email`, `password` (8 characters minimum, 72 bytes maximum) and `profile`. Use the evaluation fields plus `address` and optional `location` with numeric `lat` and `lng`. Budget defaults to ₹500. |
+| `POST /api/auth/login` | `email` and `password`. Sets a 24-hour HTTP-only cookie. |
+| `GET /api/auth/session` | Current session or `null` for a guest. Invalid or expired credentials return 401. |
+| `POST /api/auth/logout` | Send `{}`. Clears the cookie and revokes this account's existing sessions on all devices. |
+| `GET /api/profile`, `PUT /api/profile` | Read or replace the full profile. Incompatible bag contents produce 409. Evaluation profiles are read-only. |
+| `GET /api/profile/menu` | Open restaurants and dishes filtered by the stored city, diet and allergens. |
+| `GET /api/cart`, `DELETE /api/cart` | View or clear the authenticated user's bag. |
+| `POST /api/cart/items` | `{"dishId":"D0001","quantity":2}`. Quantity defaults to 1. Each dish allows 1–99 portions. |
+| `PATCH /api/cart/items/:id`, `DELETE /api/cart/items/:id` | Set `{"quantity":3}` or remove the entire line. |
+| `POST /api/cart/swap` | `{"dishId":"D0001","replacementId":"D0005"}`. A rejected replacement leaves the original intact. |
+
 ## Verify the build
 
 ```sh
 npm run check
 npm run build
+npm run build:web
 npm start
 ```
 
-`check` type-checks the code and runs catalogue and HTTP tests. `build` compiles the API to JavaScript. `start` runs that compiled API. Stop the development server before reusing its port.
+`check` type-checks both applications and runs catalogue, HTTP, account and cart tests. The integration tests start isolated MongoDB processes on loopback, even when Atlas is configured. The first run needs network access for the database binary. `build` compiles the API to JavaScript. `start` runs that compiled API. Stop the development server before reusing its port.
 
 **Evaluation status.** The current tests cover deterministic search and HTTP behaviour. The required end-to-end agent evaluation is pending. There are no agent success, latency or cost figures yet.
 
@@ -80,3 +128,4 @@ npm start
 | --- | --- | --- |
 | 21 Dec 2026 | OpenAI Codex | Inspected the supplied data, drafted the plan, implemented the TypeScript catalogue API and demo, wrote tests and documentation, and ran local checks. |
 | 21 Dec 2026 | OpenAI Codex and built-in ImageGen | Adapted the [scroll reference](https://www.youtube.com/shorts/ntMr6DpXiP0) into an original React storefront, generated [illustrative food imagery](web/IMAGES.md), and checked desktop and mobile interactions. |
+| 22 Dec 2026 | OpenAI Codex | Implemented MongoDB storage, authentication, profiles, evaluation tokens, cart validation and storefront controls. Added tests and a two-user demo, exercised the browser flow locally and updated the walkthrough. |

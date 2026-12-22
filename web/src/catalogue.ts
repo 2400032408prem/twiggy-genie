@@ -1,4 +1,5 @@
 import type { City, Dish, Restaurant } from "../../src/catalogue.js";
+import { request } from "./api.js";
 
 type MenuResult = { restaurant: Restaurant; dishes: (Dish & { eta_minutes: number })[] };
 export type Meal = MenuResult["dishes"][number] & { place: Restaurant };
@@ -14,10 +15,9 @@ export const photos = [
 export const dishName = (meal: Meal) => meal.name.split(" (")[0]!;
 export const photoIndex = (meal: Meal) => photos.indexOf(dishName(meal));
 
-export async function fetchMeals(city: City, signal: AbortSignal): Promise<Meal[]> {
-  const response = await fetch(`/api/restaurants?city=${encodeURIComponent(city)}`, { signal });
-  if (!response.ok) throw new Error("Menu unavailable");
-  const { restaurants }: { restaurants: MenuResult[] } = await response.json();
+export async function fetchMeals(city: City, signal: AbortSignal, signedIn = false): Promise<Meal[]> {
+  const path = signedIn ? "/profile/menu" : `/restaurants?city=${encodeURIComponent(city)}`;
+  const { restaurants } = await request<{ restaurants: MenuResult[] }>(path, { signal });
   return restaurants.flatMap(({ restaurant, dishes }) =>
     dishes.map(dish => ({ ...dish, place: restaurant })));
 }

@@ -13,7 +13,7 @@ export type Filters = {
 
 export type Search = Filters & { city: City; cuisine?: string; minRating?: number };
 
-// Cart and checkout will call the same rule with the stored user profile.
+// Search and cart writes share this rule.
 export function fitsProfile(dish: Dish, profile: Pick<Filters, "diet" | "allergens">) {
   if (dish.allergens.some(a => profile.allergens.includes(a))) return false;
   switch (profile.diet) {
@@ -27,7 +27,7 @@ export function fitsProfile(dish: Dish, profile: Pick<Filters, "diet" | "allerge
 
 // An evaluation profile may supply just a city. Use the mean restaurant
 // coordinates in that city until the customer gives a delivery location.
-function cityCentre(catalogue: Catalogue, city: City): Point {
+export function cityCentre(catalogue: Catalogue, city: City): Point {
   const places = catalogue.restaurants.filter(r => r.city === city);
   return {
     lat: places.reduce((sum, r) => sum + r.lat, 0) / places.length,

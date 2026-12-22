@@ -27,10 +27,11 @@ type HeroProps = {
   open: (meal: Meal) => void;
   browse: () => void;
   error: boolean;
+  loading: boolean;
   retry: () => void;
 };
 
-export function Hero({ featured, open, browse, error, retry }: HeroProps) {
+export function Hero({ featured, open, browse, error, loading, retry }: HeroProps) {
   const [index, setIndex] = useState(0);
   const section = useRef<HTMLElement>(null);
   const meal = featured[index % featured.length];
@@ -88,7 +89,8 @@ export function Hero({ featured, open, browse, error, retry }: HeroProps) {
             <p>{meal.prep_minutes} min prep + {meal.eta_minutes - meal.prep_minutes} min travel</p>
           </div>
         </> : <div className="status" role="status">
-          {error ? <>Couldn’t load the menu.<button onClick={retry}>Try again</button></> : "Finding dishes…"}
+          {error ? <>Couldn’t load the menu.<button onClick={retry}>Try again</button></>
+            : loading ? "Finding dishes…" : "No dishes match your profile in this city."}
         </div>}
       </div>
       <div className="hero-foot">
@@ -99,7 +101,7 @@ export function Hero({ featured, open, browse, error, retry }: HeroProps) {
         <button className="primary explore" onClick={browse}>
           <Utensils size={18} /> Explore menu
         </button>
-        {meal && <div className="carousel">
+        {meal && featured.length > 1 && <div className="carousel">
           <button className="round" aria-label="Previous dish" onClick={() => change(-1)}><ChevronLeft /></button>
           <span>{String(index + 1).padStart(2, "0")} <span>/ {String(featured.length).padStart(2, "0")}</span></span>
           <button className="round" aria-label="Next dish" onClick={() => change(1)}><ChevronRight /></button>

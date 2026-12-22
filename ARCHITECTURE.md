@@ -1,6 +1,6 @@
-# How Twiggy finds a meal
+# How Twiggy finds a meal and saves a bag
 
-Day 1 implements a read-only catalogue. The demo and the HTTP API call the same search functions. This lets us test a food rule once and reuse it when we add MCP and chat.
+The catalogue, API and storefront share the same diet and allergen rules. MongoDB holds each account's current profile and bag. The HTTP API resolves the owner from a signed session before it reads or changes that data.
 
 ```mermaid
 flowchart LR
@@ -13,6 +13,13 @@ flowchart LR
     Demo[Terminal demo] --> Search
     Search --> Catalogue
     Search --> Rules[Diet, allergens and ETA]
+    API --> Identity[Verify cookie or bearer JWT]
+    Identity --> Accounts[Account service]
+    Accounts --> Store[(MongoDB users)]
+    Accounts --> Search
+    Accounts --> Bag[Validate proposed bag]
+    Bag --> Rules
+    Bag --> Catalogue
 ```
 
 ## Walk through a real request
@@ -25,9 +32,28 @@ flowchart LR
 
 ## Data model and trade-offs
 
-Each restaurant has many dishes. A map keyed by restaurant ID gives its menu. Another map keyed by dish ID supports direct lookups for a future cart. The import rejects duplicate IDs and unknown restaurant references.
+Each restaurant has many dishes. A map keyed by restaurant ID gives its menu. Another map keyed by dish ID supports direct cart lookups. The import rejects duplicate IDs and unknown restaurant references.
 
-The dataset is small and read-only, so the server validates it once at startup and keeps it in memory. Every process has a copy. Account, cart and order data will need shared, persistent storage because they change between requests.
+The dataset is small and read-only, so the server validates it once at startup and keeps it in memory. Every process has a copy. [MongoDB](src/database.ts) stores mutable data in `twiggy_users`. A configured MongoDB URI selects the shared deployment. Local development can start a private loopback process with a persistent data directory.
+
+| Field | Purpose |
+| --- | --- |
+| `_id` | Random UUID. Identifies the account and its single active cart. |
+| `email`, `passwordHash` | Normalized email with a unique sparse index and bcrypt hash with cost 12. Absent for evaluation users. |
+| `profile` | Address, city, diet, excluded allergens, budget in rupees and optional delivery coordinates. |
+| `cart` | Array of dish IDs and quantities. Prices, totals and delivery estimates come from the current catalogue. |
+| `revision`, `sessionVersion` | Profile and cart edits increment the shared revision. Logout increments the session version, invalidating previously issued tokens. |
+| `expiresAt` | Evaluation users expire after one hour. Authentication enforces the deadline even before MongoDB's TTL cleanup runs. |
+
+### Walk through two bags
+
+1. [The routes](src/account-routes.ts) validate JSON, limit login and token requests, and pass credentials to [Accounts](src/accounts.ts). Registered users receive an HTTP-only cookie scoped to `/api`. An explicit bearer header takes priority. The service checks signature, issuer, audience, expiry, subject and session version before using the account.
+2. Run `npm run demo:cart` against the local API. Two identical evaluation profiles get different IDs. User A asks for two portions of `D0001`. The input schema accepts a dish ID and quantity. A submitted owner or price is an error.
+3. [The cart logic](src/cart.ts) checks every proposed line against the stored preferences and open restaurants in the delivery city. It requires one restaurant per bag. The two portions cost 2 × ₹343 = ₹686. The bag shows a ₹186 warning against a ₹500 budget. The ETA uses the longest preparation time plus one trip.
+4. B reads an empty bag. A direct request for `D0002` fails the vegetarian rule. `D0010` fails the peanut exclusion. A swap checks the whole replacement before saving. A profile change that would invalidate existing items is refused until the incompatible lines are removed.
+5. The browser sends the account ID and revision as a precondition. MongoDB updates only the authenticated document with the expected revision and session version. If two edits race, only one can match. A rejected edit returns 409 so the client can reload the latest state. The server never silently retries a non-idempotent add.
+
+Embedding one small active cart with its profile makes a change atomic in one MongoDB write. This fits a single restaurant with at most 25 catalogue dishes in v1. Order history will need separate records as it grows. Rate limits are currently per API process. Multiple replicas will need a shared limiter and verified proxy settings.
 
 The loader only retains the restaurant fields the application uses. This removes instructions embedded in the source descriptions before they can reach a future model. The real file also contains spice level 0, so validation accepts 0–5.
 
@@ -35,7 +61,7 @@ Travel uses straight-line distance over the Earth’s surface (the Haversine for
 
 ## Storefront and scroll effect
 
-[React](web/src/App.tsx) requests a city’s catalogue from Express. The menu shares the pure `fitsProfile` function with the API. Switching cities cancels the previous request so an old response cannot replace the new menu. Dish images are illustrative. Prices, ratings, restaurant names and estimated delivery times come from the catalogue.
+[React](web/src/App.tsx) restores the session on load. Guests browse by city. Signed-in menus use `/api/profile/menu` so the server applies the saved restrictions without putting coordinates or allergens in the URL. Optional filters narrow those results. Changing accounts resets the open dialogs, menu and saved-heart selection. Switching cities cancels the previous request. Dish images are illustrative. Prices, ratings, restaurant names and estimated delivery times come from the catalogue.
 
 [The hero component](web/src/Hero.tsx) reads the distance travelled inside a sticky section. Dividing it by the available scroll distance gives a number from 0 to 1. At 0 the full plate separates the words of the headline. At 1 the plate has rotated 38 degrees and shrunk to 74% of its original width. The restaurant and timing take the place of the headline.
 
@@ -47,7 +73,7 @@ The scroll listener schedules at most one update per animation frame. [CSS](web/
 | --- | --- | --- |
 | Frontend | React, Vite and TypeScript with native CSS transforms | Local |
 | Commerce | Node.js, Express, Zod and the validated v1 dataset | Local |
-| Storage and identity | MongoDB Atlas for mutable data. Short-lived JWTs identify users. Keep credentials and signing keys on the server. | Planned |
+| Storage and identity | MongoDB driver with Atlas URI support, bcrypt, signed JWTs and server-side revocation | Verified on local MongoDB |
 | Assistant | Gemini function calling on the server, with the official MCP TypeScript SDK connecting the agent to the tools | Planned |
 | Transports | Server-Sent Events for browser chat and status updates. Authenticated Streamable HTTP at `/mcp` for MCP clients. | Planned |
 | Hosting | Vercel web build and Render API. Route `/api` and `/mcp` from the submitted origin and test first-request latency after idle time. | Planned |
@@ -56,4 +82,4 @@ The scroll listener schedules at most one update per animation frame. [CSS](web/
 
 Genie and external assistants will use one authenticated MCP endpoint. Its tools will call the commerce layer. The server will read the authenticated profile, recalculate prices and enforce diet, allergies and availability again on every cart mutation and checkout.
 
-A preview will create a short-lived confirmation tied to the cart version and user. Changing the quantity must invalidate it. Order creation and consumption of the confirmation must be one transaction so retries cannot place two orders. None of these write operations are exposed in the Day 1 API.
+A preview will create a short-lived confirmation tied to the cart version and user. Changing the quantity must invalidate it. Order creation and consumption of the confirmation must be one transaction so retries cannot place two orders. Today the bag flags a budget overrun and a total above ₹2,000. Checkout and its confirmation checks are still pending.

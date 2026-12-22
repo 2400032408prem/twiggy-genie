@@ -1,4 +1,7 @@
-import express from "express";
+import express, { type ErrorRequestHandler } from "express";
+import { accountRoutes } from "./account-routes.js";
+import type { Accounts } from "./accounts.js";
+import { CommerceError } from "./cart.js";
 import { z } from "zod";
 import { allergen, cities, diet, type Catalogue } from "./catalogue.js";
 import { getMenu, searchRestaurants } from "./search.js";
@@ -34,9 +37,10 @@ const searchQuery = z.strictObject({
   minRating: numberParam.pipe(z.number().min(0).max(5)).optional(),
 }).refine(paired, pairError).transform(withLocation);
 
-export function createApp(catalogue: Catalogue) {
+export function createApp(catalogue: Catalogue, accounts?: Accounts) {
   const app = express();
   app.disable("x-powered-by");
+  app.use(express.json({ limit: "16kb" }));
 
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok", restaurants: catalogue.restaurants.length, dishes: catalogue.byDishId.size });
@@ -55,5 +59,19 @@ export function createApp(catalogue: Catalogue) {
     if (!menu) return res.status(404).json({ error: "Restaurant not found" });
     res.json(menu);
   });
+  if (accounts) app.use("/api", accountRoutes(accounts));
+  const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
+    if (error instanceof CommerceError) {
+      res.status(error.status).json({ code: error.code, error: error.message });
+    } else if (error instanceof z.ZodError) {
+      res.status(400).json({ code: "INVALID_INPUT", error: "Check the submitted fields.",
+        fields: error.issues.map(issue => issue.path.join(".")) });
+    } else if (error.type === "entity.parse.failed" || error.type === "entity.too.large") {
+      res.status(error.status).json({ error: "Invalid JSON or request too large." });
+    } else {
+      res.status(500).json({ error: "Could not complete the request. Please try again." });
+    }
+  };
+  app.use(handleError);
   return app;
 }

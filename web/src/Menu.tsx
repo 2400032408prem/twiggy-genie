@@ -4,6 +4,8 @@ import { fitsProfile } from "../../src/search";
 import type { Allergen, City, Diet } from "../../src/catalogue";
 import { allergenNames, featuredMeals, photoIndex, type Meal } from "./catalogue";
 import { FoodMark, FoodPhoto, Stats } from "./Hero";
+import { dietNames } from "./AccountForm";
+import type { Profile } from "../../src/cart";
 
 type MenuProps = {
   meals: Meal[];
@@ -12,10 +14,12 @@ type MenuProps = {
   toggle: (id: string) => void;
   open: (meal: Meal) => void;
   error: boolean;
+  loading: boolean;
+  profile?: Profile;
   retry: () => void;
 };
 
-export function Menu({ meals, city, saved, toggle, open, error, retry }: MenuProps) {
+export function Menu({ meals, city, saved, toggle, open, error, loading, profile, retry }: MenuProps) {
   const [query, setQuery] = useState("");
   const [diet, setDiet] = useState<Diet>("nonveg");
   const [budget, setBudget] = useState(false);
@@ -47,7 +51,7 @@ export function Menu({ meals, city, saved, toggle, open, error, retry }: MenuPro
     <div className="filters">
       <label className="diet">
         <select aria-label="Diet" value={diet} onChange={e => setDiet(e.target.value as Diet)}>
-          <option value="nonveg">All diets</option><option value="veg">Vegetarian</option>
+          <option value="nonveg">{profile ? "All matches" : "All diets"}</option><option value="veg">Vegetarian</option>
           <option value="jain">Jain</option><option value="eggetarian">Eggetarian</option>
         </select><ChevronDown />
       </label>
@@ -61,12 +65,16 @@ export function Menu({ meals, city, saved, toggle, open, error, retry }: MenuPro
     </div>
     <div id="exclusions" hidden={!expanded}>Exclude dishes containing
       <div className="filters">{allergenNames.map(a =>
-        <button key={a} aria-pressed={allergens.includes(a)}
+        <button key={a} disabled={profile?.allergens.includes(a)} aria-pressed={allergens.includes(a) || !!profile?.allergens.includes(a)}
           onClick={() => setAllergens(current => current.includes(a) ? current.filter(v => v !== a) : [...current, a])}>
           {a.replace("_", " ")}</button>)}</div>
     </div>
+    {profile && <p>{dietNames[profile.diet]}
+      {profile.allergens.length > 0 && " · Excluding " + profile.allergens.map(a => a.replace("_", " ")).join(", ")}
+      {" · "}₹{profile.budget} budget</p>}
     {error ? <p>Couldn’t load the menu. <button className="retry" onClick={retry}>Try again</button></p>
-      : !meals.length ? <p>Finding dishes…</p>
+      : loading ? <p>Finding dishes…</p>
+      : !meals.length ? <p>No dishes in {city} match your preferences.</p>
       : <>
         <p aria-live="polite">{matches.length ? `${matches.length} ${matches.length === 1 ? "dish" : "dishes"} in ${city}`
           : `No matches in ${city}. Try another dish or a different delivery time.`}</p>
