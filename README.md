@@ -1,6 +1,10 @@
 # Twiggy Genie
 
-Twiggy Genie is a food-ordering project for the India AI Open, AI Engineer Build round. The first working feature searches 3,000 dishes across 120 restaurants in six cities.
+[Open the live preview](https://twiggy-genie-tpon.onrender.com/) · [Check API health](https://twiggy-genie-tpon.onrender.com/api/health) · [See the architecture](ARCHITECTURE.md)
+
+The free server sleeps after 15 minutes of inactivity. Give the first visit about a minute to load. Sign up with fictional details to try the bag and checkout.
+
+Twiggy Genie is a food-ordering project for the India AI Open, AI Engineer Build round. Search 3,000 dishes across 120 restaurants in six cities.
 
 **Day 3** — Browse as a guest or create an account for a personalized menu, persistent bag, checkout, tracking and recent orders. All orders are simulations. No money changes hands and no restaurant receives a request. The Express API also issues isolated evaluation tokens. The Model Context Protocol (MCP) endpoint, Gemini chat and agent evaluation are planned. See the [six-day roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md).
 
@@ -54,7 +58,16 @@ The bag follows the account across sign-ins. A swap keeps the quantity and combi
 2. Approve the difference for this order or return to the bag. Approving leaves the saved budget unchanged. Totals above ₹2,000 require another confirmation.
 3. Place the simulated order. Open **Orders** or use the order history in the bag. Cancel before preparation starts or watch the five stages finish in 105 seconds. The menu ETA estimates a real trip, while the demo runs on an accelerated clock.
 
-With the API running, execute `npm run demo:order` in another terminal. The [demo](scripts/demo-order.ts) requests a temporary user, previews one dosa, then changes the quantity to two. It checks that the old approval fails, asks for explicit permission to exceed the budget, places the ₹686 order once, retries the same approval, and verifies that cancellation persists. Set `API_ORIGIN` to test another deployment.
+With the API running, execute `npm run demo:order` in another terminal. The [demo](scripts/demo-order.ts) requests a temporary user, previews one dosa, then changes the quantity to two. It checks that the old approval fails, verifies the budget block, supplies approval for the ₹686 total, retries the same confirmation, and verifies that cancellation persists.
+
+To run the same checks on the public preview from PowerShell, use the following commands after `npm ci`. Each demo uses fresh temporary accounts.
+
+```powershell
+$env:API_ORIGIN = 'https://twiggy-genie-tpon.onrender.com'
+npm run demo:cart
+npm run demo:order
+Remove-Item Env:API_ORIGIN
+```
 
 ## Explore the API
 
@@ -157,4 +170,4 @@ npm start
 | 21 Dec 2026 | OpenAI Codex | Inspected the supplied data, drafted the plan, implemented the TypeScript catalogue API and demo, wrote tests and documentation, and ran local checks. |
 | 21 Dec 2026 | OpenAI Codex and built-in ImageGen | Adapted the [scroll reference](https://www.youtube.com/shorts/ntMr6DpXiP0) into an original React storefront, generated [illustrative food imagery](web/IMAGES.md), and checked desktop and mobile interactions. |
 | 22 Dec 2026 | OpenAI Codex | Implemented MongoDB storage, authentication, profiles, evaluation tokens, cart validation and storefront controls. Added tests and a two-user demo, exercised the browser flow locally and updated the walkthrough. |
-| 23 Dec 2026 | OpenAI Codex | Built simulated checkout, approval checks, tracking, history and cancellation. Tested concurrent requests, fixed local persistence and temporary disk usage, ran the Atlas and browser demos, and prepared the Render preview. |
+| 23 Dec 2026 | OpenAI Codex | Built simulated checkout, approval checks, tracking, history and cancellation. Tested concurrent requests, fixed local persistence and temporary disk usage, exercised the browser flow and deployed the preview on Render Free. Verified both cart and order demos against the hosted API with Atlas. |
