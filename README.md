@@ -6,7 +6,7 @@ The free server sleeps after 15 minutes of inactivity. Give the first visit abou
 
 Twiggy Genie is a food-ordering project for the India AI Open, AI Engineer Build round. Search 3,000 dishes across 120 restaurants in six cities.
 
-**Day 3** — Browse as a guest or create an account for a personalized menu, persistent bag, checkout, tracking and recent orders. All orders are simulations. No money changes hands and no restaurant receives a request. The Express API also issues isolated evaluation tokens. The Model Context Protocol (MCP) endpoint, Gemini chat and agent evaluation are planned. See the [six-day roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md).
+**Day 4** — Browse the storefront or [connect an MCP client](#connect-an-mcp-client) to search, edit a private bag, review, place, track and cancel a simulated order. All eight tools use the same commerce rules as the storefront. No money changes hands and no restaurant receives a request. Gemini chat and agent evaluation are next on the [roadmap](ROADMAP.md).
 
 ## Run the first example
 
@@ -66,6 +66,7 @@ To run the same checks on the public preview from PowerShell, use the following 
 $env:API_ORIGIN = 'https://twiggy-genie-tpon.onrender.com'
 npm run demo:cart
 npm run demo:order
+npm run demo:mcp
 Remove-Item Env:API_ORIGIN
 ```
 
@@ -101,15 +102,59 @@ With the API running, execute `npm run demo:cart` in a second terminal. The [scr
 
 ### Get a test token
 
-Send a JSON profile to `POST /api/eval/token`. Each call returns exactly `{"token":"…"}` for a new user with a fixed profile, an empty cart and a one-hour lifetime. A bearer token works on the protected HTTP routes below. The planned `/mcp` endpoint will use the same token. The following PowerShell example keeps it out of the console output.
+Send a JSON profile to `POST /api/eval/token`. Each call returns exactly `{"token":"…"}` for a new user with a fixed profile, an empty cart and a one-hour lifetime. Use that token for MCP and the protected HTTP routes below. Keep the same token for the entire task. A new request creates another user. The following PowerShell example keeps the token out of console output.
 
 ```powershell
-$api = 'http://127.0.0.1:3000/api'
+$origin = 'https://twiggy-genie-tpon.onrender.com'
+# For local testing use $origin = 'http://127.0.0.1:3000'
+$api = "$origin/api"
 $profile = '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 $session = Invoke-RestMethod -Method Post -Uri "$api/eval/token" -ContentType 'application/json' -Body $profile
 $headers = @{ Authorization = "Bearer $($session.token)" }
 Invoke-RestMethod -Method Get -Uri "$api/cart" -Headers $headers
 ```
+
+## Connect an MCP client
+
+Use **Streamable HTTP** at `https://twiggy-genie-tpon.onrender.com/mcp` or `http://127.0.0.1:3000/mcp`. Send `Authorization: Bearer <token>` on every request. An unauthenticated visit returns 401. The endpoint supports stateless POST requests, so an authenticated GET returns 405. The health link above can wake the free server before connecting.
+
+**Quick check.** After `npm ci`, run `npm run demo:mcp` against the local API or set `API_ORIGIN` to the live origin in the example above. The [demo](scripts/demo-mcp.ts) uses the official MCP client, discovers all eight schemas, creates two temporary users and exercises one simulated checkout. It checks isolation, blocked dishes, approval reuse, tracking and cancellation. No model key is required.
+
+**Independent check with [MCP Inspector](https://github.com/modelcontextprotocol/inspector).** Run the token example above first. With Node 22.24.0 or another [supported runtime](https://www.npmjs.com/package/@modelcontextprotocol/inspector), use this PowerShell command to list tools. It passes the bearer token in a temporary configuration file, then removes the file.
+
+```powershell
+$config = New-TemporaryFile
+try {
+  $settings = @{ mcpServers = @{ twiggy = @{ type = 'http'; url = "$origin/mcp"; headers = $headers } } }
+  [IO.File]::WriteAllText($config.FullName, ($settings | ConvertTo-Json -Depth 6))
+  $cli = @('--cli', '--config', $config.FullName, '--server', 'twiggy')
+  npx --yes --package=@modelcontextprotocol/inspector@2.20.0 mcp-inspector @cli --method tools/list
+  npx --yes --package=@modelcontextprotocol/inspector@2.20.0 mcp-inspector @cli --method tools/call --tool-name view_cart
+} finally {
+  Remove-Item -LiteralPath $config.FullName
+}
+```
+
+### Eight tools in one meal
+
+The examples below use a Bengaluru vegetarian profile with peanut excluded. Identifiers come from previous results. Successful calls include both structured data and a text equivalent. Check `isError` before reading a result. A rejected operation reports a reason such as `ALLERGEN`, `OVER_BUDGET`, `INVALID_CONFIRMATION` or `ORDER_NOT_FOUND`.
+
+| Tool | Example arguments | What to do next |
+| --- | --- | --- |
+| `search_restaurants` | `{"min_spice":4,"max_price":299,"max_eta":30}` | Read `restaurants[].restaurant.id` and eligible dish IDs. Use `next_offset` for another page. |
+| `get_menu` | `{"restaurant_id":"R085"}` | Check price, allergens, ETA and open status. |
+| `add_to_cart` | `{"dish_id":"D2114","quantity":1}` | Review the returned cart and budget. |
+| `view_cart` | `{}` | Verify the user's items and total. |
+| `preview_order` | `{}` | Show the receipt, address, budget and ETA. Wait for explicit approval. |
+| `place_order` | `{"confirmation_id":"<from preview_order>"}` | When `kind` is `placed`, use `order.order_id`. With `second`, ask again before using `preview.confirmation_id`. |
+| `track_order` | `{"order_id":"<from place_order>"}` | Check `status`, `next_update_at` and `can_cancel`. |
+| `cancel_order` | `{"order_id":"<from place_order>"}` | Cancel only when requested, before preparation begins. |
+
+Search accepts `q`, `city`, `cuisine`, `min_rating`, `diet`, `allergens`, `min_spice`, `max_spice`, `max_price`, `max_eta`, `limit` and `offset`. A requested diet or allergy can narrow the saved profile. Search shows up to three dishes per restaurant. Use `get_menu` for the full eligible menu. An empty list means no match.
+
+`add_to_cart` also supports `{"action":"set","dish_id":"D2114","quantity":2}`, `{"action":"swap","dish_id":"<old>","replacement_id":"<new>"}`, `{"action":"remove","dish_id":"<id>"}` and `{"action":"clear"}`. Swaps keep quantity. Each edit invalidates the review.
+
+Use `accept_over_budget: true` only after the person approves the exact difference. Totals above ₹2,000 require two approvals, even if within budget. The first approval produces a new ID without placing an order. The second uses the same deadline. Keep confirmation IDs private and never retry a placement blindly.
 
 ### Accounts and carts
 
@@ -161,7 +206,7 @@ npm start
 
 `check` type-checks both applications and tests the catalogue, HTTP routes, accounts, carts and order lifecycle. The integration tests use isolated local databases even when Atlas is configured. They run serially to limit temporary disk usage. The first run needs network access for the database binary. `build` compiles the API to JavaScript. `start` runs that compiled API. Stop the development server before reusing its port.
 
-**Evaluation status.** The current tests cover deterministic search and HTTP behaviour. The required end-to-end agent evaluation is pending. There are no agent success, latency or cost figures yet.
+**Evaluation status.** Automated checks cover commerce, HTTP and both generations of the MCP client. The Inspector and SDK demos exercise the tools directly. The required end-to-end natural-language evaluation is pending. There are no agent success, latency or cost figures yet.
 
 ## AI usage log
 
@@ -171,3 +216,4 @@ npm start
 | 21 Dec 2026 | OpenAI Codex and built-in ImageGen | Adapted the [scroll reference](https://www.youtube.com/shorts/ntMr6DpXiP0) into an original React storefront, generated [illustrative food imagery](web/IMAGES.md), and checked desktop and mobile interactions. |
 | 22 Dec 2026 | OpenAI Codex | Implemented MongoDB storage, authentication, profiles, evaluation tokens, cart validation and storefront controls. Added tests and a two-user demo, exercised the browser flow locally and updated the walkthrough. |
 | 23 Dec 2026 | OpenAI Codex | Built simulated checkout, approval checks, tracking, history and cancellation. Tested concurrent requests, fixed local persistence and temporary disk usage, exercised the browser flow and deployed the preview on Render Free. Verified both cart and order demos against the hosted API with Atlas. |
+| 23 Dec 2026 | OpenAI Codex | Implemented the Day 4 MCP tools and authentication, added the SDK demo and integration tests, checked all eight tools with MCP Inspector, updated the local MongoDB test dependency and documented client setup. |

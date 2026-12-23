@@ -9,6 +9,12 @@ flowchart LR
     JSON --> Loader[Validate and index records]
     Loader --> Catalogue[In-memory catalogue]
     Browser[React storefront] --> API[Express and Zod]
+    Client[External assistant or MCP Inspector] --> MCP[Streamable HTTP /mcp]
+    MCP --> Token[Verify bearer JWT and load user]
+    Token --> Tools[Eight typed tools]
+    Tools --> Search
+    Tools --> Accounts
+    Tools --> Orders
     API --> Search[Search and menu functions]
     Demo[Terminal demo] --> Search
     Search --> Catalogue
@@ -79,9 +85,19 @@ The scroll listener schedules at most one update per animation frame. [CSS](web/
 | Frontend | React, Vite and TypeScript with native CSS transforms | Browser tested |
 | Commerce | Node.js, Express, Zod and the validated v1 dataset | Search through simulated delivery |
 | Storage and identity | MongoDB driver, bcrypt, signed JWTs and server-side revocation | Tested with local MongoDB and Atlas |
-| Assistant | Gemini function calling on the server, with the official MCP TypeScript SDK connecting the agent to the tools | Planned |
-| Transports | The browser fetches order status over authenticated HTTP. Chat will use Server-Sent Events and MCP will use Streamable HTTP. | Order tracking works, chat and MCP planned |
+| Assistant | External clients use the official MCP TypeScript SDK endpoint. Genie will call the same tools through Gemini. | MCP implemented, Gemini planned |
+| Transports | Authenticated Streamable HTTP at `/mcp`. The browser fetches order status over HTTP. Chat will use Server-Sent Events. | MCP and order tracking implemented |
 | Hosting | A single Render Free service serves the React build and API under one origin. Atlas retains user data when the web process sleeps. | [Preview configuration](render.yaml) |
+
+## How an assistant gets a private cart
+
+1. A test client sends a profile to `POST /api/eval/token`. [Accounts](src/accounts.ts) creates a temporary user and signs a one-hour bearer token. Each request for a token creates a different user.
+2. The [MCP route](src/mcp.ts) validates the host and any supplied origin, then verifies the bearer token and current account. It rejects cookie-only requests. A request gets its own SDK server bound to that account. No tool accepts a user ID, owner override or client price.
+3. The official SDK handles Streamable HTTP, tool discovery, input validation and structured outputs for current and legacy clients. [Schemas](src/mcp-schemas.ts) define arguments and results. Search intersects dietary restrictions, combines allergy exclusions, uses the saved city and limits output size. The loader discards untrusted restaurant descriptions before these functions run.
+4. Tools call the same search, account and order functions as the storefront. The assistant can change a quantity or swap a dish through `add_to_cart`. MongoDB stores the bag, review and order history, so later requests can resume even after the web service sleeps.
+5. The user-facing assistant must display the receipt and wait for consent. A server can check that an ID is current, owned and unused. It cannot independently tell whether another assistant actually asked a human. The second approval above ₹2,000 uses a fresh challenge, and the agent must ask again.
+
+Creating one SDK server per request trades a small setup cost for isolation and avoids storing sessions in memory. The stateless endpoint uses POST and needs no separate worker. The [integration tests](test/mcp.test.ts) cover both protocol generations, rejected origins, cookie-only access, revocation, invalid input, cross-user isolation, cart edits, expiry, approval races and cancellation.
 
 ## How checkout prevents duplicate orders
 

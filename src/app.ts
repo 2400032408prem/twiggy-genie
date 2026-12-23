@@ -6,6 +6,7 @@ import { CommerceError } from "./cart.js";
 import { z } from "zod";
 import { allergen, cities, diet, type Catalogue } from "./catalogue.js";
 import { getMenu, searchRestaurants } from "./search.js";
+import { mcpEndpoint } from "./mcp.js";
 
 // HTTP query parameters arrive as strings. Reject unknown filters and bad
 // values so a misspelled restriction cannot silently broaden the results.
@@ -62,6 +63,7 @@ export function createApp(catalogue: Catalogue, accounts?: Accounts, orders?: Or
     res.json(menu);
   });
   if (accounts) app.use("/api", accountRoutes(accounts, orders));
+  if (accounts && orders) app.all("/mcp", mcpEndpoint({ catalogue, accounts, orders }));
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error instanceof CommerceError) {
       res.status(error.status).json({ code: error.code, error: error.message });

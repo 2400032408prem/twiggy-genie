@@ -7,7 +7,7 @@ export const diet = z.enum(["veg", "jain", "eggetarian", "nonveg"]);
 const rating = z.number().min(0).max(5);
 
 // z.object keeps only the listed fields. Raw descriptions can contain instructions.
-const restaurant = z.object({
+export const restaurant = z.object({
   id: z.string().regex(/^R\d{3}$/),
   name: z.string().min(1),
   city: z.enum(cities),
@@ -18,7 +18,7 @@ const restaurant = z.object({
   is_open: z.boolean(),
 });
 
-const dish = z.object({
+export const dish = z.object({
   id: z.string().regex(/^D\d{4}$/),
   restaurant_id: restaurant.shape.id,
   name: z.string().min(1),

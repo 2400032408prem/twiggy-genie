@@ -7,6 +7,7 @@ export type Filters = {
   location?: Point;
   maxPrice?: number;
   minSpice?: number;
+  maxSpice?: number;
   maxEta?: number;
   q?: string;
 };
@@ -54,6 +55,7 @@ function matchingMenu(catalogue: Catalogue, place: Restaurant, filters: Filters,
     .filter(d => fitsProfile(d, filters))
     .filter(d => filters.maxPrice === undefined || d.price <= filters.maxPrice)
     .filter(d => filters.minSpice === undefined || d.spice_level >= filters.minSpice)
+    .filter(d => filters.maxSpice === undefined || d.spice_level <= filters.maxSpice)
     .map(d => ({ ...d, eta_minutes: d.prep_minutes + travel }))
     .filter(d => filters.maxEta === undefined || d.eta_minutes <= filters.maxEta)
     .sort((a, b) => a.eta_minutes - b.eta_minutes || a.price - b.price || a.id.localeCompare(b.id));
