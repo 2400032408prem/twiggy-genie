@@ -15,9 +15,9 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   return result;
 }
 
-export function changeSession({ path, method, body }: Change, session: Session | null) {
+export function changeSession<T = Session | null>({ path, method, body }: Change, session: Session | null) {
   const headers = new Headers();
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (session) headers.set("If-Match", `"${session.id}:${session.revision}"`);
-  return request<Session | null>(path, { method, headers, body: JSON.stringify(body) });
+  return request<T>(path, { method, headers, body: JSON.stringify(body) });
 }

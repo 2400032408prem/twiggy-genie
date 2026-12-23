@@ -5,6 +5,7 @@ import { z } from "zod";
 import { Accounts, sessionSeconds } from "./accounts.js";
 import { CommerceError, evalProfile, profileSchema } from "./cart.js";
 import type { Account } from "./database.js";
+import type { Orders } from "./orders.js";
 
 const credentials = z.strictObject({
   email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
@@ -25,7 +26,7 @@ function requestToken(req: Request) {
   return parseCookie(req.headers.cookie ?? "")[cookie];
 }
 
-export function accountRoutes(accounts: Accounts) {
+export function accountRoutes(accounts: Accounts, orders?: Orders) {
   const router = Router();
   const cookieOptions = {
     httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/api",
@@ -78,7 +79,7 @@ export function accountRoutes(accounts: Accounts) {
     res.sendStatus(204);
   });
 
-  router.use(["/profile", "/cart"], async (req, res, next) => {
+  router.use(["/profile", "/cart", "/orders"], async (req, res, next) => {
     const user = await accounts.authenticate(requestToken(req));
     // A stale tab must not change another user's bag after a sign-out and sign-in.
     if (req.get("if-match") && req.get("if-match") !== `"${user._id}:${user.revision}"`) {
@@ -112,5 +113,30 @@ export function accountRoutes(accounts: Accounts) {
   router.delete("/cart", async (_req, res) => {
     res.json(await accounts.editCart(user(res), { type: "clear" }));
   });
+  if (orders) {
+    const noFields = z.strictObject({});
+    const approval = z.strictObject({ confirmationId: z.uuid(), acceptOverBudget: z.boolean().default(false) });
+    router.post("/orders/preview", async (req, res) => {
+      noFields.parse(req.body);
+      res.json(await orders.preview(user(res)));
+    });
+    router.post("/orders/place", async (req, res) => {
+      const { confirmationId, acceptOverBudget } = approval.parse(req.body);
+      const account = user(res);
+      const result = await orders.place(account, confirmationId, acceptOverBudget);
+      if (result.kind === "second") return res.status(202).json(result);
+      res.status(201).json({ ...result, session: accounts.view({ ...account, cart: [], revision: account.revision + 1 }) });
+    });
+    router.get("/orders", async (_req, res) => {
+      res.json({ orders: await orders.list(user(res)) });
+    });
+    router.get("/orders/:id", async (req, res) => {
+      res.json(await orders.track(user(res), z.uuid().parse(req.params.id)));
+    });
+    router.post("/orders/:id/cancel", async (req, res) => {
+      noFields.parse(req.body);
+      res.json(await orders.cancel(user(res), z.uuid().parse(req.params.id)));
+    });
+  }
   return router;
 }

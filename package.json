@@ -15,7 +15,8 @@
     "start": "node --env-file-if-exists=.env dist/server.js",
     "demo": "tsx scripts/demo.ts",
     "demo:cart": "tsx scripts/demo-cart.ts",
-    "test": "tsx --test test/*.test.ts",
+    "demo:order": "tsx scripts/demo-order.ts",
+    "test": "tsx --test --test-concurrency=1 test/*.test.ts",
     "check": "tsc -p tsconfig.check.json && tsc -p web/tsconfig.json && npm test"
   },
   "dependencies": {

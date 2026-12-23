@@ -9,11 +9,13 @@ type Props = {
   meals: Meal[];
   busy: boolean;
   browse: () => void;
+  checkout: () => void;
+  history: () => void;
   edit: (change: Change) => Promise<boolean>;
   clearError: () => void;
 };
 
-export function Bag({ session, meals, busy, browse, edit, clearError }: Props) {
+export function Bag({ session, meals, busy, browse, edit, clearError, checkout, history }: Props) {
   const { cart, profile } = session;
   const [swapId, setSwapId] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
@@ -60,14 +62,18 @@ export function Bag({ session, meals, busy, browse, edit, clearError }: Props) {
       <div className="row subtotal" aria-live="polite"><h3>Subtotal</h3><h3>₹{cart.total}</h3></div>
       {cart.overBudget && <div className="warning" role="status">₹{cart.total - profile.budget} over your ₹{profile.budget} budget.</div>}
       {cart.needsExtraConfirmation && <div className="warning">Orders above ₹2,000 will need a second confirmation.</div>}
-      <p>Saved to your account in {profile.city}. Checkout isn’t available yet.</p>
+      <p>Deliver to {profile.address}, {profile.city}</p>
+      <button className="primary" disabled={busy} onClick={checkout}>Review order · ₹{cart.total}</button>
       {confirmClear ? <div className="line-actions">
         <button className="link" disabled={busy} onClick={async () => {
           if (await edit({ path: "/cart", method: "DELETE" })) setConfirmClear(false);
         }}>Remove all items</button>
         <button className="link" onClick={() => setConfirmClear(false)}>Keep items</button>
-      </div> : <button className="link" disabled={busy} onClick={() => setConfirmClear(true)}>Clear bag</button>}
+      </div> : <button className="link clear-bag" disabled={busy} onClick={() => setConfirmClear(true)}>Clear bag</button>}
     </> : <p>Your {profile.city} bag is empty. Pick a dish to get started.</p>}
-    <button className="primary" disabled={busy} onClick={browse}>Explore menu</button>
+    <div className="bag-nav">
+      <button className="link" disabled={busy} onClick={history}>My orders</button>
+      <button className="link" disabled={busy} onClick={browse}>Explore menu</button>
+    </div>
   </>;
 }

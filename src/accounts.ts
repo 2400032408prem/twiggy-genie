@@ -75,7 +75,8 @@ export class Accounts {
   }
 
   async logout(account: Account) {
-    await this.users.updateOne({ _id: account._id, sessionVersion: account.sessionVersion }, { $inc: { sessionVersion: 1 } });
+    await this.users.updateOne({ _id: account._id, sessionVersion: account.sessionVersion },
+      { $inc: { sessionVersion: 1 }, $unset: { preview: "" } });
   }
 
   view(account: Account) {
@@ -108,7 +109,7 @@ export class Accounts {
     // A second request cannot overwrite an intervening profile change, cart edit or logout.
     const { _id, revision, sessionVersion } = account;
     const result = await this.users.updateOne({ _id, revision, sessionVersion }, {
-      $set: changes, $inc: { revision: 1 },
+      $set: changes, $inc: { revision: 1 }, $unset: { preview: "" },
     });
     if (!result.matchedCount) {
       throw new CommerceError("STALE_VERSION", "Your bag or profile changed. Refresh and try again.", 409);

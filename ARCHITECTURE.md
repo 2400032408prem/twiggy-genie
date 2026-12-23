@@ -1,4 +1,4 @@
-# How Twiggy finds a meal and saves a bag
+# How Twiggy finds a meal and confirms an order
 
 The catalogue, API and storefront share the same diet and allergen rules. MongoDB holds each account's current profile and bag. The HTTP API resolves the owner from a signed session before it reads or changes that data.
 
@@ -20,6 +20,10 @@ flowchart LR
     Accounts --> Bag[Validate proposed bag]
     Bag --> Rules
     Bag --> Catalogue
+    Identity --> Orders[Review, confirm, track and cancel]
+    Orders --> Bag
+    Orders --> Store
+    Orders --> History[(MongoDB orders)]
 ```
 
 ## Walk through a real request
@@ -43,6 +47,7 @@ The dataset is small and read-only, so the server validates it once at startup a
 | `profile` | Address, city, diet, excluded allergens, budget in rupees and optional delivery coordinates. |
 | `cart` | Array of dish IDs and quantities. Prices, totals and delivery estimates come from the current catalogue. |
 | `revision`, `sessionVersion` | Profile and cart edits increment the shared revision. Logout increments the session version, invalidating previously issued tokens. |
+| `preview` | Optional receipt, revision, single-use confirmation ID, stage and expiration time. A new review replaces the old one. |
 | `expiresAt` | Evaluation users expire after one hour. Authentication enforces the deadline even before MongoDB's TTL cleanup runs. |
 
 ### Walk through two bags
@@ -53,7 +58,7 @@ The dataset is small and read-only, so the server validates it once at startup a
 4. B reads an empty bag. A direct request for `D0002` fails the vegetarian rule. `D0010` fails the peanut exclusion. A swap checks the whole replacement before saving. A profile change that would invalidate existing items is refused until the incompatible lines are removed.
 5. The browser sends the account ID and revision as a precondition. MongoDB updates only the authenticated document with the expected revision and session version. If two edits race, only one can match. A rejected edit returns 409 so the client can reload the latest state. The server never silently retries a non-idempotent add.
 
-Embedding one small active cart with its profile makes a change atomic in one MongoDB write. This fits a single restaurant with at most 25 catalogue dishes in v1. Order history will need separate records as it grows. Rate limits are currently per API process. Multiple replicas will need a shared limiter and verified proxy settings.
+Embedding one small active cart with its profile makes a change atomic in one MongoDB write. This fits a single restaurant with at most 25 catalogue dishes in v1. Each completed checkout creates a separate document in `twiggy_orders`. The index on owner, placement time and ID supports recent history. An evaluation order inherits its temporary account's expiry. Rate limits are per API process. Multiple replicas will need a shared limiter.
 
 The loader only retains the restaurant fields the application uses. This removes instructions embedded in the source descriptions before they can reach a future model. The real file also contains spice level 0, so validation accepts 0–5.
 
@@ -71,15 +76,26 @@ The scroll listener schedules at most one update per animation frame. [CSS](web/
 
 | Component | Decision | Status |
 | --- | --- | --- |
-| Frontend | React, Vite and TypeScript with native CSS transforms | Local |
-| Commerce | Node.js, Express, Zod and the validated v1 dataset | Local |
-| Storage and identity | MongoDB driver with Atlas URI support, bcrypt, signed JWTs and server-side revocation | Verified on local MongoDB |
+| Frontend | React, Vite and TypeScript with native CSS transforms | Browser tested |
+| Commerce | Node.js, Express, Zod and the validated v1 dataset | Search through simulated delivery |
+| Storage and identity | MongoDB driver, bcrypt, signed JWTs and server-side revocation | Tested with local MongoDB and Atlas |
 | Assistant | Gemini function calling on the server, with the official MCP TypeScript SDK connecting the agent to the tools | Planned |
-| Transports | Server-Sent Events for browser chat and status updates. Authenticated Streamable HTTP at `/mcp` for MCP clients. | Planned |
-| Hosting | Vercel web build and Render API. Route `/api` and `/mcp` from the submitted origin and test first-request latency after idle time. | Planned |
+| Transports | The browser fetches order status over authenticated HTTP. Chat will use Server-Sent Events and MCP will use Streamable HTTP. | Order tracking works, chat and MCP planned |
+| Hosting | A single Render Free service serves the React build and API under one origin. Atlas retains user data when the web process sleeps. | [Preview configuration](render.yaml) |
 
-## Planned ordering flow
+## How checkout prevents duplicate orders
 
-Genie and external assistants will use one authenticated MCP endpoint. Its tools will call the commerce layer. The server will read the authenticated profile, recalculate prices and enforce diet, allergies and availability again on every cart mutation and checkout.
+1. [Orders](src/orders.ts) calculates a receipt from the current profile and bag. It stores one review on the account for up to five minutes. Editing the bag or profile, starting another review or signing out invalidates the earlier ID.
+2. Placement reads the matching account, session version, revision and confirmation inside a MongoDB transaction. It checks the deadline, applies the current restaurant, diet and allergen rules, then compares the recalculated receipt with the review. A changed price requires a new review.
+3. An overrun requires explicit permission for that purchase. Above ₹2,000 the first approval issues a fresh ID with the same deadline. The second approval must present this new ID. A double click on the first button cannot complete both steps.
+4. The transaction clears the cart, advances its revision, consumes the approval and inserts a receipt with its owner and placement time. All writes commit together. If two requests race, a retry finds the approval already consumed. The [tests](test/orders.test.ts) check the resulting order count and cart.
 
-A preview will create a short-lived confirmation tied to the cart version and user. Changing the quantity must invalidate it. Order creation and consumption of the confirmation must be one transaction so retries cannot place two orders. Today the bag flags a budget overrun and a total above ₹2,000. Checkout and its confirmation checks are still pending.
+## Tracking across restarts
+
+The [simulator](src/order-types.ts) measures elapsed time from the stored placement timestamp. It shows placed at 0 seconds, accepted at 15, preparing at 40, out for delivery at 75 and delivered at 105. These demo timings are independent of the menu's ETA. No background worker has to stay awake. The [tracking view](web/src/Orders.tsx) refreshes status from the API.
+
+Cancellation is one conditional update on an owned, uncancelled order less than 40 seconds old. Repeating it returns the existing cancellation. Later profile edits leave the original delivery details intact. Every history, tracking and cancellation query includes the authenticated owner.
+
+## Development checks
+
+The local server uses a fixed loopback port for a single-member replica set so it can reopen the same data after a restart. An abrupt stop during testing exposed a durability issue. The client now requests majority and journal acknowledgement for normal writes. Checkout uses majority acknowledgement and a snapshot transaction. Test databases use temporary project storage and run in sequence to avoid exhausting space on the system drive.

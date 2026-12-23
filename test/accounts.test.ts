@@ -1,3 +1,4 @@
+import "./storage.js";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -20,7 +21,7 @@ const delivery = { ...profile, address: "123 Test Street" };
 
 before(async () => {
   // Always isolated, even when the developer has Atlas configured.
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 60_000 } });
   db = await connectMongo(mongo.getUri(), "test_twiggy");
   server = createApp(catalogue, new Accounts(db.users, catalogue, secret)).listen(0, "127.0.0.1");
   if (!server.listening) await once(server, "listening");
@@ -109,7 +110,7 @@ test("each evaluation token gets an independent cart and survives a database rec
 });
 
 test("a saved cart survives a real database restart and a fresh service instance", async () => {
-  const local = await MongoMemoryServer.create({ instance: { storageEngine: "wiredTiger" } });
+  const local = await MongoMemoryServer.create({ instance: { storageEngine: "wiredTiger", launchTimeout: 60_000 } });
   try {
     const initial = await connectMongo(local.getUri(), "test_restart");
     const service = new Accounts(initial.users, catalogue, secret);

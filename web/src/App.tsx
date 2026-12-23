@@ -5,6 +5,8 @@ import { FoodMark, FoodPhoto, Hero, Stats } from "./Hero";
 import { Menu } from "./Menu";
 import { AccountForm } from "./AccountForm";
 import { Bag } from "./Bag";
+import { OrderHistory, Review, Tracker, type Placement } from "./Orders";
+import type { Preview, TrackedOrder } from "../../src/order-types";
 import { ApiError, changeSession, request, type Change, type Session } from "./api";
 
 function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -35,7 +37,7 @@ function useLocal<T,>(key: string, initial: T) {
   return [value, set] as const;
 }
 
-type Page = "city" | "bag" | "saved" | "account" | "signup" | Meal | null;
+type Page = "city" | "bag" | "saved" | "account" | "signup" | "review" | "orders" | "tracking" | Meal | null;
 
 export function App() {
   const [session, setSession] = useState<Session | null>();
@@ -85,6 +87,8 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
   const [saved, setSaved] = useLocal<string[]>(session ? "twiggy.saved." + session.id : "twiggy.saved", []);
   const [page, show] = useState<Page>(resume === "bag" ? "bag" : null);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<Preview>();
+  const [tracking, setTracking] = useState<TrackedOrder>();
   const [failure, setFailure] = useState("");
   const pending = useRef<string | null>(null);
   const returnTo = useRef(resume);
@@ -171,6 +175,36 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
       return false;
     } finally { setBusy(false); }
   }
+  async function checkout(approval?: { confirmationId: string; acceptOverBudget: boolean }) {
+    if (busy || !session) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      if (!approval) {
+        const review = await changeSession<Preview>({ path: "/orders/preview", method: "POST", body: {} }, session);
+        setPreview(review);
+        show("review");
+        return;
+      }
+      const result = await changeSession<Placement>({ path: "/orders/place", method: "POST", body: approval }, session);
+      if (result.kind === "second") {
+        setPreview(result.preview);
+      } else {
+        setPreview(undefined);
+        update(result.session, null);
+        setTracking(result.order);
+        show("tracking");
+      }
+    } catch (error) {
+      if (error instanceof ApiError && ["STALE_VERSION", "UNAUTHORIZED"].includes(error.code)) {
+        refresh();
+      } else {
+        if (approval) show("bag");
+        setFailure(error instanceof ApiError ? error.message : approval
+          ? "Couldn’t verify the result. Check My orders before trying again." : "Couldn’t load your review. Please try again.");
+      }
+    } finally { setBusy(false); }
+  }
   function browse() {
     setPage(null);
     menu.current?.scrollIntoView({ block: "start" });
@@ -196,6 +230,7 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
         <button className={!atMenu ? "active" : ""} onClick={() => window.scrollTo({ top: 0 })}>Discover</button>
         <button className={atMenu ? "active" : ""} onClick={browse}>Menu</button>
         <button onClick={() => setPage("saved")}>Saved{favourites.length ? ` (${favourites.length})` : ""}</button>
+        {session && <button onClick={() => setPage("orders")}>Orders</button>}
       </nav>
       <div className="actions">
         <button className="city" onClick={() => setPage(session ? "account" : "city")}><MapPin />{city}<ChevronDown /></button>
@@ -257,9 +292,24 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
     </Modal>}
     {page === "bag" && <Modal title="Your bag" close={() => setPage(null)}>
       {warning}
-      {session ? <Bag session={session} meals={meals} busy={busy} browse={browse} edit={edit} clearError={() => setFailure("")} />
+      {session ? <Bag session={session} meals={meals} busy={busy} browse={browse} edit={edit} clearError={() => setFailure("")}
+        checkout={() => void checkout()} history={() => setPage("orders")} />
         : <><p>Sign in to see your bag and keep it saved across devices.</p>
           <button className="primary" onClick={() => { pending.current = "bag"; setPage("account"); }}>Sign in</button></>}
+    </Modal>}
+    {page === "review" && preview && <Modal key={preview.confirmationId}
+      title={preview.stage === "second" ? "Confirm once more" : "Review order"} close={() => setPage("bag")}>
+      <Review preview={preview} busy={busy} back={() => setPage("bag")} confirm={checkout} />
+    </Modal>}
+    {page === "orders" && session && <Modal title="My orders" close={() => setPage(null)}>
+      <OrderHistory session={session} browse={browse} refresh={refresh} open={order => {
+        setTracking(order);
+        setPage("tracking");
+      }} />
+    </Modal>}
+    {page === "tracking" && tracking && session && <Modal title="Track order" close={() => setPage(null)}>
+      <Tracker initial={tracking} session={session} refresh={refresh} history={() => setPage("orders")}
+        busy={busy} setBusy={setBusy} />
     </Modal>}
   </>;
 }

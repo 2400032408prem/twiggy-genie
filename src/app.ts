@@ -1,6 +1,7 @@
 import express, { type ErrorRequestHandler } from "express";
 import { accountRoutes } from "./account-routes.js";
 import type { Accounts } from "./accounts.js";
+import type { Orders } from "./orders.js";
 import { CommerceError } from "./cart.js";
 import { z } from "zod";
 import { allergen, cities, diet, type Catalogue } from "./catalogue.js";
@@ -37,9 +38,10 @@ const searchQuery = z.strictObject({
   minRating: numberParam.pipe(z.number().min(0).max(5)).optional(),
 }).refine(paired, pairError).transform(withLocation);
 
-export function createApp(catalogue: Catalogue, accounts?: Accounts) {
+export function createApp(catalogue: Catalogue, accounts?: Accounts, orders?: Orders) {
   const app = express();
   app.disable("x-powered-by");
+  if (process.env.RENDER === "true") app.set("trust proxy", 1);
   app.use(express.json({ limit: "16kb" }));
 
   app.get("/api/health", (_req, res) => {
@@ -59,7 +61,7 @@ export function createApp(catalogue: Catalogue, accounts?: Accounts) {
     if (!menu) return res.status(404).json({ error: "Restaurant not found" });
     res.json(menu);
   });
-  if (accounts) app.use("/api", accountRoutes(accounts));
+  if (accounts) app.use("/api", accountRoutes(accounts, orders));
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error instanceof CommerceError) {
       res.status(error.status).json({ code: error.code, error: error.message });

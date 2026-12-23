@@ -2,7 +2,7 @@
 
 Twiggy Genie is a food-ordering project for the India AI Open, AI Engineer Build round. The first working feature searches 3,000 dishes across 120 restaurants in six cities.
 
-**Working locally** — The React storefront supports guest browsing, sign-up, sign-in, delivery profiles, personalized menus and a persistent bag per account. The Express API also issues isolated evaluation tokens. MongoDB runs locally for development or connects to Atlas with a private URI. Checkout, the order simulator, the Model Context Protocol (MCP) endpoint, Gemini chat and deployment are planned. See the [six-day roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md).
+**Day 3** — Browse as a guest or create an account for a personalized menu, persistent bag, checkout, tracking and recent orders. All orders are simulations. No money changes hands and no restaurant receives a request. The Express API also issues isolated evaluation tokens. The Model Context Protocol (MCP) endpoint, Gemini chat and agent evaluation are planned. See the [six-day roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md).
 
 ## Run the first example
 
@@ -34,7 +34,7 @@ Copy [.env.example](.env.example) to `.env` if the file does not already exist. 
 node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
 ```
 
-- **Local development** — Leave `MONGODB_URI` blank. The first start downloads a MongoDB binary if needed. The API launches it on loopback and keeps the data under `data/mongo/` across restarts. Run one API instance against this directory at a time.
+- **Local development** — Leave `MONGODB_URI` blank. The first start downloads a MongoDB binary if needed. A single-member replica set on `127.0.0.1:27028` supports checkout transactions and keeps data under `data/mongo/` across restarts. Run one API instance against this directory at a time. An external MongoDB deployment must also support transactions.
 - **MongoDB Atlas** — Put the cluster's driver connection string with the database user's credentials in `MONGODB_URI`. Set `MONGODB_DB` to a dedicated database (default `twiggy_genie`). Grant that user read/write access to this database and allow the API host's IP in Atlas. Restart the API. Switching databases leaves existing local accounts on this computer. The API stops on connection failure.
 - **Production** — Set `NODE_ENV=production`, `MONGODB_URI` and a random `JWT_SECRET` of at least 32 bytes in the backend environment. Set `HOST=0.0.0.0` on a hosted service that expects it. Serve the app over HTTPS and forward `/api` on the same origin for secure session cookies. Never use `VITE_` for secrets.
 
@@ -46,9 +46,15 @@ Scroll slowly to see the featured dish shrink as the restaurant and timing appea
 
 For a test login, choose **Sign in → Create account** with a unique email such as `demo-1@example.test`, a throwaway password of at least eight characters and a fictional delivery address. No email verification or shared password is required. Try Bengaluru, vegetarian, peanut excluded and a ₹500 budget. Select **Profile** to change those choices or sign out. On a phone, use the person icon.
 
-The bag follows the account across sign-ins. A swap keeps the quantity and combines duplicate lines. Clear incompatible items before changing city or diet. Budget warnings appear in the bag. Saved hearts remain browser-local, separated by account and filtered by city. Earlier guest drafts are ignored. No real or simulated orders can be sent yet.
+The bag follows the account across sign-ins. A swap keeps the quantity and combines duplicate lines. Clear incompatible items before changing city or diet. Saved hearts remain browser-local, separated by account and filtered by city.
 
-Run `npm run build:web` for the production web bundle in `web/dist`. Hosting must route `/api` to the backend. Only put public configuration in the frontend bundle.
+## Try a simulated checkout
+
+1. Add two ₹272 portions of Kadai Paneer from Dosa Co 25 in Bengaluru. With a ₹500 budget, **Review order** shows the delivery address, ETA, ₹544 total and a ₹44 overrun.
+2. Approve the difference for this order or return to the bag. Approving leaves the saved budget unchanged. Totals above ₹2,000 require another confirmation.
+3. Place the simulated order. Open **Orders** or use the order history in the bag. Cancel before preparation starts or watch the five stages finish in 105 seconds. The menu ETA estimates a real trip, while the demo runs on an accelerated clock.
+
+With the API running, execute `npm run demo:order` in another terminal. The [demo](scripts/demo-order.ts) requests a temporary user, previews one dosa, then changes the quantity to two. It checks that the old approval fails, asks for explicit permission to exceed the budget, places the ₹686 order once, retries the same approval, and verifies that cancellation persists. Set `API_ORIGIN` to test another deployment.
 
 ## Explore the API
 
@@ -109,6 +115,28 @@ Send JSON for writes other than DELETE. Use the browser session cookie or an `Au
 | `PATCH /api/cart/items/:id`, `DELETE /api/cart/items/:id` | Set `{"quantity":3}` or remove the entire line. |
 | `POST /api/cart/swap` | `{"dishId":"D0001","replacementId":"D0005"}`. A rejected replacement leaves the original intact. |
 
+### Orders
+
+Use the same authentication as the cart. All timestamps in these responses are Unix milliseconds.
+
+| Method and route | Input or response |
+| --- | --- |
+| `POST /api/orders/preview` | Send `{}`. Returns the cart, delivery details, budget, `confirmationId`, `stage` and `expiresAt`. Only the newest review is valid, for at most five minutes. |
+| `POST /api/orders/place` | Send `{"confirmationId":"<id>"}`. Include `"acceptOverBudget":true` only after permission. A 202 response supplies a new `preview` for a second approval above ₹2,000. A 201 response includes the placed `order` and updated `session`. |
+| `GET /api/orders` | The signed-in user's latest 20 orders, newest first. |
+| `GET /api/orders/:id` | Receipt, current status, cancellation eligibility and next transition time. |
+| `POST /api/orders/:id/cancel` | Send `{}` before 40 seconds elapse. Repeating a successful cancellation returns the same result. |
+
+An expired, edited, replaced or consumed review returns 409. Review the current bag again before confirming. Another user's order appears as 404. If a response is lost, check order history before trying again.
+
+## Free Render preview
+
+[render.yaml](render.yaml) describes one Free Node web service in Singapore with automatic deploys disabled. It installs build tools, checks the dataset, builds Express and React, and starts the compiled API. In production, Express serves `web/dist` at the same address as `/api` so the browser can use secure cookies. Health checks use `/api/health`.
+
+Use a workspace with no payment method, a free Atlas cluster and a database user restricted to this app. For a Blueprint deployment, enter `MONGODB_URI` privately when prompted. Render generates `JWT_SECRET`. For a manual service, supply both as private environment variables or in a Render secret file named `.env`. Keep both out of Git and the frontend. Use only one of these deployment methods to avoid duplicate services.
+
+[Render Free](https://render.com/docs/free) sleeps after 15 minutes without inbound traffic. The first request after sleep can take about a minute. Free hours are shared across the workspace. Without a payment method, exhausting the included bandwidth can suspend the service and exhausting build minutes can block new builds until the monthly reset. MongoDB Atlas holds accounts and orders across restarts.
+
 ## Verify the build
 
 ```sh
@@ -118,7 +146,7 @@ npm run build:web
 npm start
 ```
 
-`check` type-checks both applications and runs catalogue, HTTP, account and cart tests. The integration tests start isolated MongoDB processes on loopback, even when Atlas is configured. The first run needs network access for the database binary. `build` compiles the API to JavaScript. `start` runs that compiled API. Stop the development server before reusing its port.
+`check` type-checks both applications and tests the catalogue, HTTP routes, accounts, carts and order lifecycle. The integration tests use isolated local databases even when Atlas is configured. They run serially to limit temporary disk usage. The first run needs network access for the database binary. `build` compiles the API to JavaScript. `start` runs that compiled API. Stop the development server before reusing its port.
 
 **Evaluation status.** The current tests cover deterministic search and HTTP behaviour. The required end-to-end agent evaluation is pending. There are no agent success, latency or cost figures yet.
 
@@ -129,3 +157,4 @@ npm start
 | 21 Dec 2026 | OpenAI Codex | Inspected the supplied data, drafted the plan, implemented the TypeScript catalogue API and demo, wrote tests and documentation, and ran local checks. |
 | 21 Dec 2026 | OpenAI Codex and built-in ImageGen | Adapted the [scroll reference](https://www.youtube.com/shorts/ntMr6DpXiP0) into an original React storefront, generated [illustrative food imagery](web/IMAGES.md), and checked desktop and mobile interactions. |
 | 22 Dec 2026 | OpenAI Codex | Implemented MongoDB storage, authentication, profiles, evaluation tokens, cart validation and storefront controls. Added tests and a two-user demo, exercised the browser flow locally and updated the walkthrough. |
+| 23 Dec 2026 | OpenAI Codex | Built simulated checkout, approval checks, tracking, history and cancellation. Tested concurrent requests, fixed local persistence and temporary disk usage, ran the Atlas and browser demos, and prepared the Render preview. |
