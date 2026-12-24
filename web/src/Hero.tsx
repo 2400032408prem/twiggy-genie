@@ -26,12 +26,13 @@ type HeroProps = {
   featured: Meal[];
   open: (meal: Meal) => void;
   browse: () => void;
+  ask: () => void;
   error: boolean;
   loading: boolean;
   retry: () => void;
 };
 
-export function Hero({ featured, open, browse, error, loading, retry }: HeroProps) {
+export function Hero({ featured, open, browse, ask, error, loading, retry }: HeroProps) {
   const [index, setIndex] = useState(0);
   const section = useRef<HTMLElement>(null);
   const meal = featured[index % featured.length];
@@ -98,9 +99,10 @@ export function Hero({ featured, open, browse, error, loading, retry }: HeroProp
           <span className="caption-name"><FoodMark meal={meal} />{meal.name}</span>
           <Stats meal={meal} />
         </button>}
-        <button className="primary explore" onClick={browse}>
-          <Utensils size={18} /> Explore menu
-        </button>
+        <div className="explore hero-choices">
+          <button className="primary" onClick={ask}><img src="/genie.svg" alt="" />Ask Genie</button>
+          <button className="menu-shortcut" onClick={browse}>Explore menu</button>
+        </div>
         {meal && featured.length > 1 && <div className="carousel">
           <button className="round" aria-label="Previous dish" onClick={() => change(-1)}><ChevronLeft /></button>
           <span>{String(index + 1).padStart(2, "0")} <span>/ {String(featured.length).padStart(2, "0")}</span></span>

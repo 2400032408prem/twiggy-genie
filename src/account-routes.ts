@@ -6,6 +6,9 @@ import { Accounts, sessionSeconds } from "./accounts.js";
 import { CommerceError, evalProfile, profileSchema } from "./cart.js";
 import type { Account } from "./database.js";
 import type { Orders } from "./orders.js";
+import { chatRoutes } from "./chat-routes.js";
+import type { Catalogue } from "./catalogue.js";
+import type { interpret } from "./genie-intent.js";
 
 const credentials = z.strictObject({
   email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
@@ -26,7 +29,7 @@ function requestToken(req: Request) {
   return parseCookie(req.headers.cookie ?? "")[cookie];
 }
 
-export function accountRoutes(accounts: Accounts, orders?: Orders) {
+export function accountRoutes(accounts: Accounts, orders?: Orders, catalogue?: Catalogue, planner?: typeof interpret) {
   const router = Router();
   const cookieOptions = {
     httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/api",
@@ -79,7 +82,7 @@ export function accountRoutes(accounts: Accounts, orders?: Orders) {
     res.sendStatus(204);
   });
 
-  router.use(["/profile", "/cart", "/orders"], async (req, res, next) => {
+  router.use(["/profile", "/cart", "/orders", "/chat"], async (req, res, next) => {
     const user = await accounts.authenticate(requestToken(req));
     // A stale tab must not change another user's bag after a sign-out and sign-in.
     if (req.get("if-match") && req.get("if-match") !== `"${user._id}:${user.revision}"`) {
@@ -89,6 +92,7 @@ export function accountRoutes(accounts: Accounts, orders?: Orders) {
     next();
   });
   const user = (res: Response): Account => res.locals.account;
+  if (orders && catalogue) router.use("/chat", chatRoutes(catalogue, requestToken, planner));
   router.get("/profile", (_req, res) => { res.json(user(res).profile); });
   router.get("/profile/menu", (_req, res) => { res.json({ restaurants: accounts.menu(user(res)) }); });
   router.put("/profile", async (req, res) => {

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { allergen, cities, diet, type Catalogue } from "./catalogue.js";
 import { getMenu, searchRestaurants } from "./search.js";
 import { mcpEndpoint } from "./mcp.js";
+import type { interpret } from "./genie-intent.js";
 
 // HTTP query parameters arrive as strings. Reject unknown filters and bad
 // values so a misspelled restriction cannot silently broaden the results.
@@ -39,7 +40,7 @@ const searchQuery = z.strictObject({
   minRating: numberParam.pipe(z.number().min(0).max(5)).optional(),
 }).refine(paired, pairError).transform(withLocation);
 
-export function createApp(catalogue: Catalogue, accounts?: Accounts, orders?: Orders) {
+export function createApp(catalogue: Catalogue, accounts?: Accounts, orders?: Orders, planner?: typeof interpret) {
   const app = express();
   app.disable("x-powered-by");
   if (process.env.RENDER === "true") app.set("trust proxy", 1);
@@ -62,7 +63,7 @@ export function createApp(catalogue: Catalogue, accounts?: Accounts, orders?: Or
     if (!menu) return res.status(404).json({ error: "Restaurant not found" });
     res.json(menu);
   });
-  if (accounts) app.use("/api", accountRoutes(accounts, orders));
+  if (accounts) app.use("/api", accountRoutes(accounts, orders, catalogue, planner));
   if (accounts && orders) app.all("/mcp", mcpEndpoint({ catalogue, accounts, orders }));
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error instanceof CommerceError) {

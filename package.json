@@ -13,11 +13,11 @@
   },
   "scripts": {
     "seed": "tsx scripts/seed.ts",
-    "dev": "node --env-file-if-exists=.env --watch --import tsx src/server.ts",
+    "dev": "node --dns-result-order=ipv4first --env-file-if-exists=.env --watch --import tsx src/server.ts",
     "dev:web": "vite",
     "build:web": "tsc -p web/tsconfig.json && vite build",
     "build": "tsc -p tsconfig.json",
-    "start": "node --env-file-if-exists=.env dist/server.js",
+    "start": "node --dns-result-order=ipv4first --env-file-if-exists=.env dist/server.js",
     "demo": "tsx scripts/demo.ts",
     "demo:cart": "tsx scripts/demo-cart.ts",
     "demo:order": "tsx scripts/demo-order.ts",

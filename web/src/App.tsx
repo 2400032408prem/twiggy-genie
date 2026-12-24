@@ -5,6 +5,7 @@ import { FoodMark, FoodPhoto, Hero, Stats } from "./Hero";
 import { Menu } from "./Menu";
 import { AccountForm } from "./AccountForm";
 import { Bag } from "./Bag";
+import { Genie } from "./Genie";
 import { OrderHistory, Review, Tracker, type Placement } from "./Orders";
 import type { Preview, TrackedOrder } from "../../src/order-types";
 import { ApiError, changeSession, request, type Change, type Session } from "./api";
@@ -37,7 +38,7 @@ function useLocal<T,>(key: string, initial: T) {
   return [value, set] as const;
 }
 
-type Page = "city" | "bag" | "saved" | "account" | "signup" | "review" | "orders" | "tracking" | Meal | null;
+type Page = "city" | "bag" | "saved" | "account" | "signup" | "review" | "orders" | "tracking" | "genie" | Meal | null;
 
 export function App() {
   const [session, setSession] = useState<Session | null>();
@@ -85,7 +86,7 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
   const [guestCity, setCity] = useLocal("twiggy.city", cities[0]!);
   const city = session?.profile.city ?? guestCity;
   const [saved, setSaved] = useLocal<string[]>(session ? "twiggy.saved." + session.id : "twiggy.saved", []);
-  const [page, show] = useState<Page>(resume === "bag" ? "bag" : null);
+  const [page, show] = useState<Page>(resume === "bag" || resume === "genie" ? resume : null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Preview>();
   const [tracking, setTracking] = useState<TrackedOrder>();
@@ -115,7 +116,7 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
         setMeals(items);
         const id = returnTo.current;
         returnTo.current = null;
-        if (id && id !== "bag") {
+        if (id && id !== "bag" && id !== "genie") {
           const selected = items.find(m => m.id === id);
           show(selected ?? "bag");
           if (!selected) setFailure("This dish is unavailable for your city or preferences. Choose another from the menu.");
@@ -244,12 +245,16 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
       </div>
     </header>
     <main>
-      <Hero key={city} featured={featured} open={setPage} browse={browse} error={error} loading={loading} retry={() => setReload(n => n + 1)} />
+      <Hero key={city} featured={featured} open={setPage} browse={browse} ask={() => setPage("genie")} error={error} loading={loading} retry={() => setReload(n => n + 1)} />
       <section id="menu" ref={menu}>
         <Menu key={city} meals={meals} city={city} saved={saved} toggle={toggle} open={setPage}
           error={error} loading={loading} profile={session?.profile} retry={() => setReload(n => n + 1)} />
       </section>
     </main>
+    {atMenu && <button className="genie-float" onClick={() => setPage("genie")}><img src="/genie.svg" alt="" />Ask Genie</button>}
+    <Genie open={page === "genie"} city={city} session={session} close={() => setPage(null)}
+      login={() => { pending.current = "genie"; setPage("account"); }} orders={() => setPage("orders")}
+      update={next => update(next, null)} refresh={refresh} busy={busy} setBusy={setBusy} />
     {(page === "account" || page === "signup") && <Modal title={session ? "Your profile" : page === "signup" ? "Join Twiggy" : "Welcome back"} close={() => setPage(null)}>
       <AccountForm session={session} city={city} signup={page === "signup"} busy={busy} error={failure}
         switchMode={() => setPage(page === "account" ? "signup" : "account")} submit={change => void edit(change, null)} />
