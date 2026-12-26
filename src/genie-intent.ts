@@ -32,11 +32,30 @@ function exclusions(text: string): Allergen[] {
   return [...excluded];
 }
 
+// Keep common Hinglish constraints usable when the model is unavailable.
+export function normalizeRequest(message: string) {
+  return message.toLowerCase().replace(/(?<=\d),(?=\d{3})/g, "")
+    .replace(/\b(?:moongfali|mungfali|moongphali)\b/g, "peanut")
+    .replace(/\b(?:doodh|dudh)\b/g, "milk").replace(/\b(?:anda|ande)\b/g, "egg")
+    .replace(/\b(?:shakahari|shaakahari)\b/g, "vegetarian")
+    .replace(/\b(?:bina|bagair)\s+([a-z]+)(?:\s+ke)?\b/g, "without $1")
+    .replace(/\b(peanuts?|milk|dairy|eggs?|soy|gluten|nuts?)\s+(?:ke bina|nahi(?:n)?(?: chahiye)?|mat (?:daalna|dalna))\b/g, "without $1")
+    .replace(/₹?\s*(\d+)\s*(?:(?:rs\.?|rupaye|rupees?)\s*)?(?:ke andar|se kam)\b/g, " under $1")
+    .replace(/\b(?:kam teekha|kam tikha|halka|halki)\b/g, "mild")
+    .replace(/\b(?:tikha|tikhi|teekha|teekhi)\b/g, "spicy")
+    .replace(/\b(?:meetha|mitha)\b/g, "sweet")
+    .replace(/^(?:isko |ise )?(ek|do|teen|chaar|\d+) (?:kar do|kardo|kar dena)([.!?]*)$/, (_, n: string) =>
+      "make it " + ({ ek: "one", do: "two", teen: "three", chaar: "four" }[n] ?? n))
+    .replace(/\b(?:manga do|mangwa do|order kar do|order kardo|la do)\b/g, "order")
+    .replace(/^(?:nahi|nahin|nhi)([.!?]*)$/, "no")
+    .trim();
+}
+
 export function localIntent(message: string, catalogue: Catalogue): Intent {
-  const text = message.toLowerCase().replace(/(?<=\d),(?=\d{3})/g, "").replace(/\bbiryanis\b/g, "biryani")
+  const text = normalizeRequest(message).replace(/\bbiryanis\b/g, "biryani")
     .replace(/\bdosas\b/g, "dosa").replace(/\bdesserts?\b/g, "desserts");
   const words = text.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g, n => String(numbers[n]));
-  const count = words.match(/\b(?:make (?:it|that)|change (?:it )?to|set (?:it )?to|for|quantity|add|order|get me|give me)\s+(\d+)\b|^(\d+)\s+[a-z]/);
+  const count = words.match(/\b(?:make (?:it|that)|change (?:it )?to|set (?:it )?to|for|quantity|add|order|get me|give me)\s+(\d+)\b(?!\s*(?:min|hour|rupee))|^(\d+)\s+(?!min|hour|rupee)[a-z]/);
   const quantity = count ? Number(count[1] ?? count[2]) : undefined;
   const limit = words.match(/\b(under|below|less than|within|up to|at most|budget(?: of)?|max)\s*(?:rs\.?\s*|₹\s*)?(\d+)\b(?!\s*(?:min|minute|hour))/);
   const minutes = words.match(/\b(\d+)\s*(?:min(?:ute)?s?)\b/);
@@ -45,8 +64,9 @@ export function localIntent(message: string, catalogue: Catalogue): Intent {
     .replace(/\b(?:egg|gluten|dairy|peanut|soy)[ -]free\b/g, "");
   const named = text.match(/\bfrom\s+([a-z][a-z ]{1,45}\d+)\b/);
   const names = new Set([...catalogue.byDishId.values()].map(d => d.name.split(" (")[0]!.toLowerCase()));
+  const searchable = " " + dishText.replace(/[^a-z0-9]+/g, " ") + " ";
   const dish = [...names, "chicken biryani", "fried rice", "biryani", "dosa", "paneer", "chicken", "noodles", "idli", "salad", "rice", "prawn", "fish", "thali"]
-    .sort((a, b) => b.length - a.length).find(name => dishText.includes(name));
+    .sort((a, b) => b.length - a.length).find(name => searchable.includes(" " + name + " "));
   const cuisine = /\bsweets?\b/.test(text) ? "Desserts"
     : catalogue.restaurants.find(r => text.includes(r.cuisine.toLowerCase()))?.cuisine;
   const preference = /\bjain\b/.test(text) ? "jain" : /\beggetarian\b/.test(text) ? "eggetarian"
@@ -93,7 +113,11 @@ export async function interpret(message: string, catalogue: Catalogue, signal: A
     // Only a local, explicit edit instruction authorizes a bag mutation.
     const plan = { ...suggestion, ...Object.fromEntries(Object.entries(local).filter(([, v]) => v !== undefined)) };
     plan.allergens = [...new Set([...(local.allergens ?? []), ...suggestion.allergens ?? []])];
-    if (local.action === "search" && ["cart", "track", "review", "clarify"].includes(suggestion.action)) plan.action = suggestion.action;
+    // Never let a model invent portions or turn a precise local request into an unrelated menu search.
+    if (local.quantity === undefined && !/\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen)\b/i.test(message)) delete plan.quantity;
+    if (local.action === "search" && ["cart", "track", "review"].includes(suggestion.action)) plan.action = suggestion.action;
+    if (local.action === "search" && suggestion.action === "clarify" && !local.query && !local.cuisine &&
+      local.minSpice === undefined && local.maxSpice === undefined && local.budget === undefined && local.minutes === undefined) plan.action = "clarify";
     return { plan, engine: "gemini" };
   } catch {
     signal.throwIfAborted();

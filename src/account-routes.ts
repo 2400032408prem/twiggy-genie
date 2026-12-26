@@ -92,7 +92,7 @@ export function accountRoutes(accounts: Accounts, orders?: Orders, catalogue?: C
     next();
   });
   const user = (res: Response): Account => res.locals.account;
-  if (orders && catalogue) router.use("/chat", chatRoutes(catalogue, requestToken, planner));
+  if (orders && catalogue) router.use("/chat", chatRoutes(catalogue, requestToken, orders, planner));
   router.get("/profile", (_req, res) => { res.json(user(res).profile); });
   router.get("/profile/menu", (_req, res) => { res.json({ restaurants: accounts.menu(user(res)) }); });
   router.put("/profile", async (req, res) => {

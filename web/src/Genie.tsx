@@ -23,11 +23,20 @@ const toolNames: Record<string, string> = {
 };
 const stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 const status = ["Order placed", "Restaurant accepted", "Preparing your meal", "Out for delivery", "Delivered"];
-const starters = [
-  { label: "Spicy under ₹300", text: "Show me something spicy under ₹300 within 30 minutes", icon: Flame },
-  { label: "A light lunch", text: "Find me a light lunch", icon: Soup },
-  { label: "Something sweet", text: "Show me desserts", icon: Sparkles },
-];
+function mealIdeas() {
+  const hour = Number(new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  const idea = hour < 6 || hour >= 22 ? ["Late-night bite", "Show me a mild meal within 30 minutes"]
+    : hour < 11 ? ["Quick breakfast", "Find me a light breakfast within 30 minutes"]
+    : hour < 15 ? ["A light lunch", "Find me a light lunch"]
+    : hour < 18 ? ["Evening snack", "Show me a snack under ₹200"]
+    : ["Dinner ideas", "Find me dinner under ₹400"];
+  return [
+    { label: "Spicy under ₹300", text: "Show me something spicy under ₹300 within 30 minutes", icon: Flame },
+    { label: idea[0]!, text: idea[1]!, icon: Soup },
+    { label: "Something sweet", text: "Show me desserts", icon: Sparkles },
+    { label: "My usual", text: "Show me my usual", icon: RotateCcw },
+  ];
+}
 
 async function readStream(response: Response, onEvent: (event: ChatEvent) => void) {
   if (!response.ok || !response.body) throw new Error("Connection failed");
@@ -203,12 +212,13 @@ export function Genie({ open, close, city, session, busy, setBusy, update, login
               <img src="/genie.svg" alt="" />
               <h2>What are you <em>craving?</em></h2>
               <p>{session ? "Tell me your budget, timing or favourite dish. I’ll check the menu in " + city + "." : "Sign in so I can check your preferences, find a meal and update your bag."}</p>
-              {session && <div className="genie-chips">{starters.map(s => <button key={s.label} onClick={() => send(s.text)}><s.icon size={16} />{s.label}</button>)}</div>}
+              {session && <div className="genie-chips">{mealIdeas().map(s => <button key={s.label} onClick={() => send(s.text)}><s.icon size={16} />{s.label}</button>)}</div>}
             </div>}
             {messages.map((m, i) => {
               const current = i === messages.length - 1;
               const active = current && !busy;
-              const order = m.order && live?.order_id === m.order.order_id ? live : m.order;
+              const latestCard = m.order && !messages.slice(i + 1).some(next => next.order?.order_id === m.order?.order_id);
+              const order = latestCard ? (live?.order_id === m.order?.order_id ? live : m.order) : undefined;
               return <div className="genie-turn" key={i}>
                 <p className="genie-question">{m.question}</p>
                 <div className="genie-answer"><img src="/genie.svg" alt="Genie" /><div>
@@ -236,7 +246,7 @@ export function Genie({ open, close, city, session, busy, setBusy, update, login
                 value={text} onChange={e => setText(e.target.value)} autoComplete="off" />
               <button type="submit" aria-label="Send message" disabled={busy || !text.trim()}><ArrowUp size={22} /></button>
             </form> : <button className="primary" onClick={login}>Sign in to chat</button>}
-            <small>Simulated orders only · No payment or real delivery</small>
+            <small>{session && engine !== "local" ? "Messages may go to Gemini · " : ""}Simulated orders only · No payment or real delivery</small>
           </div>
         </div>
         <aside aria-label="Live bag" className={"genie-bag" + (expanded ? " expanded" : "")}>

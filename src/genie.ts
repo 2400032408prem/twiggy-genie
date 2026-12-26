@@ -4,8 +4,10 @@ import type { Account } from "./database.js";
 import type { Allergen, Catalogue, Diet } from "./catalogue.js";
 import type { Emit, OrderCard, Suggestion } from "./chat-types.js";
 import type { cartOutput, previewOutput, menuOutput } from "./mcp-schemas.js";
-import { interpret, type Intent } from "./genie-intent.js";
+import { interpret, normalizeRequest, type Intent } from "./genie-intent.js";
 import type { ChatTools } from "./chat-tools.js";
+import type { TrackedOrder } from "./order-types.js";
+import { fitsProfile } from "./search.js";
 
 type Review = z.infer<typeof previewOutput>;
 type Bag = z.infer<typeof cartOutput>["cart"];
@@ -41,14 +43,24 @@ function conflict(text: string, allergies: Allergen[], diet: Diet) {
 }
 
 export async function respond(turn: Turn, state: Conversation, user: Account, catalogue: Catalogue,
-  tools: ChatTools, emit: Emit, signal: AbortSignal, parse = interpret) {
-  const text = turn.message.toLowerCase().trim().replace(/[.!?]+$/, "").trim();
+  tools: ChatTools, emit: Emit, signal: AbortSignal, history: () => Promise<TrackedOrder[]>, parse = interpret) {
+  const text = normalizeRequest(turn.message).trim().replace(/[.!?]+$/, "").trim();
   const say = (value: string) => emit({ type: "text", text: value });
   const pending = state.pending;
   const choices = state.choices;
   state.choices = [];
   state.pending = undefined;
+  // A restriction mentioned in chat can be stricter than the saved profile.
+  // Recheck the entire bag, including items added before that message.
+  const allowed = (id: string) => {
+    const dish = catalogue.byDishId.get(id);
+    return dish && fitsProfile(dish, user.profile) && fitsProfile(dish, {
+      diet: state.diet ?? user.profile.diet, allergens: state.allergens,
+    });
+  };
+  const blockedBag = () => say("An item in your bag conflicts with your dietary restrictions. Please remove it or clear the bag before checkout.");
   const showReview = (p: Review) => {
+    if (p.cart.items.some(item => !allowed(item.dish_id))) return blockedBag();
     const ticket = randomUUID();
     state.pending = { id: ticket, review: p };
     state.choices = [];
@@ -60,7 +72,10 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
     say("Your total is ₹" + p.cart.total + "." + excess + " " + warning);
     emit({ type: "review", review: { ...safe, ticket } });
   };
-  const review = async () => showReview(await tools.call("preview_order"));
+  const review = async (ids = user.cart.map(line => line.dishId)) => {
+    if (ids.some(id => !allowed(id))) return blockedBag();
+    showReview(await tools.call("preview_order"));
+  };
   const showOrder = (order: OrderCard) => {
     state.orderId = order.order_id;
     emit({ type: "order", order });
@@ -70,11 +85,13 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
     ? bag.items.map(i => i.quantity + " × " + i.name).join(", ") + " · ₹" + bag.total + ". "
     : "Your bag is empty. What would you like to try?");
   const edit = async (args: Record<string, unknown>) => {
+    const target = args.replacement_id ?? args.dish_id;
+    if (args.action !== "remove" && typeof target === "string" && !allowed(target)) return blockedBag();
     const { cart } = await tools.call("add_to_cart", args);
     state.choices = [];
     if (!cart.count) return say("Your bag is empty.");
     showBag(cart);
-    await review();
+    await review(cart.items.map(item => item.dish_id));
   };
 
   if (yes.test(text)) {
@@ -106,6 +123,33 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
   if (/^(?:review|checkout|check out|review (?:my )?(?:bag|order|cart)|place (?:my |the )?order)$/.test(text)) return review();
   if (/^(?:show |view |what.s in )?(?:my )?(?:bag|cart)$/.test(text)) return showBag((await tools.call("view_cart")).cart);
   if (/^(?:clear|empty) (?:my |the )?(?:cart|bag)$/.test(text)) return edit({ action: "clear" });
+  if (/^(?:(?:show me|order|get me|suggest) )?(?:my usual|my usual meal|what.s my usual|same as last time|mera usual)(?: please)?$/.test(text)) {
+    // Keep history on the server. Ties favour the most recent eligible dish.
+    const recent = await history();
+    const frequency = new Map<string, number>();
+    const currentKitchen = user.cart[0] && catalogue.byDishId.get(user.cart[0].dishId)?.restaurant_id;
+    for (const order of recent) {
+      if (order.status === "CANCELLED" || order.delivery.city !== user.profile.city) continue;
+      for (const item of order.cart.items) {
+        const dish = catalogue.byDishId.get(item.dishId);
+        if (!dish || !allowed(dish.id) || (currentKitchen && currentKitchen !== dish.restaurant_id)) continue;
+        if (!catalogue.restaurants.some(r => r.id === dish.restaurant_id && r.is_open && r.city === user.profile.city)) continue;
+        frequency.set(dish.id, (frequency.get(dish.id) ?? 0) + 1);
+      }
+      if (text === "same as last time" && frequency.size) break;
+    }
+    const favourite = [...frequency].sort((a, b) => b[1] - a[1])[0];
+    if (!favourite) return say("I couldn’t find a recent dish that fits your current preferences and bag. What would you like to try?");
+    const [id, count] = favourite;
+    const menu = await tools.call("get_menu", { restaurant_id: catalogue.byDishId.get(id)!.restaurant_id,
+      diet: state.diet, allergens: state.allergens });
+    const dish = menu.dishes.find(d => d.id === id);
+    if (!dish || !menu.restaurant.is_open) return say("That dish is unavailable. What else sounds good?");
+    state.choices = [offer(menu, dish, 1)];
+    say((count > 1 ? "You’ve picked this in " + count + " recent orders." : "You ordered this recently.") +
+      " Shall I add one portion at today’s price?");
+    return emit({ type: "choices", choices: state.choices });
+  }
   if (/^(?:hi|hey|hello|something nice|anything|surprise me|order|i.m hungry|something good|food)$/.test(text)) {
     return say("What sounds good to you, something spicy, mild or sweet?");
   }
@@ -121,13 +165,13 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
   }
   const { plan: p, engine } = await parse(turn.message, catalogue, signal);
   emit({ type: "engine", engine });
-  if (p.action === "clarify") return say("What dish or cuisine are you in the mood for?");
   const saved = user.profile;
   state.allergens = [...new Set([...saved.allergens, ...state.allergens, ...p.allergens ?? []])];
   const diet = [saved.diet, state.diet, p.diet].reduce<Diet>((a, b) => b && rank.indexOf(b) < rank.indexOf(a) ? b : a, saved.diet);
   state.diet = diet;
+  if (p.action === "clarify") return say("What dish or cuisine are you in the mood for?");
   const blocked = conflict(text, state.allergens, diet);
-  if (blocked) { state.choices = []; return say(blocked); }
+  if (blocked && !/^remove\b/.test(text)) return say(blocked);
   const limits = { allergens: state.allergens, diet };
   if (p.action === "cart") return showBag((await tools.call("view_cart")).cart);
   if (p.action === "track") {
@@ -137,6 +181,7 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
   if (p.action === "review") return review();
   const quantity = p.quantity ?? 1;
   if (quantity < 1 || quantity > 99) return say("How many portions would you like, from 1 to 99?");
+  if (user.cart.some(line => !allowed(line.dishId)) && !/^remove\b/.test(text) && p.action !== "swap") return blockedBag();
   if (p.action === "quantity" || p.action === "swap" || /^remove\b/.test(text)) {
     const { cart } = await tools.call("view_cart");
     const picked = cart.items.length === 1 ? cart.items[0] : cart.items.find(i => text.includes(i.name.split(" (")[0]!.toLowerCase()));

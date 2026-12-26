@@ -3,6 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { setTimeout as wait } from "node:timers/promises";
 import type { Account } from "./database.js";
+import type { Orders } from "./orders.js";
 import type { Catalogue } from "./catalogue.js";
 import type { ChatEvent } from "./chat-types.js";
 import { openTools, ToolProblem } from "./chat-tools.js";
@@ -28,7 +29,7 @@ function stream(res: Response) {
   return { emit, signal: controller.signal };
 }
 
-export function chatRoutes(catalogue: Catalogue, tokenFor: (req: Request) => string | undefined,
+export function chatRoutes(catalogue: Catalogue, tokenFor: (req: Request) => string | undefined, orders: Orders,
   planner?: typeof interpret) {
   const router = Router();
   const sessions = new Map<string, Conversation>();
@@ -56,7 +57,7 @@ export function chatRoutes(catalogue: Catalogue, tokenFor: (req: Request) => str
     const { emit, signal } = stream(res);
     try {
       const tools = await openTools(req.socket.localPort!, tokenFor(req)!, emit, signal);
-      try { await respond(body, state, user, catalogue, tools, emit, signal, planner); }
+      try { await respond(body, state, user, catalogue, tools, emit, signal, () => orders.list(user), planner); }
       finally { await tools.close(); }
     } catch (error) {
       state.pending = undefined;

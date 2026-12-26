@@ -9,6 +9,11 @@ flowchart LR
     JSON --> Loader[Validate and index records]
     Loader --> Catalogue[In-memory catalogue]
     Browser[React storefront] --> API[Express and Zod]
+    Browser -->|Authenticated chat| Genie[Genie conversation handler]
+    Genie -->|Current message only| Plan[Gemini meal_request or local parser]
+    Plan -->|Validated intent| Genie
+    Genie -->|Official SDK client on loopback| MCP
+    Genie -->|Server-Sent Events| Browser
     Client[External assistant or MCP Inspector] --> MCP[Streamable HTTP /mcp]
     MCP --> Token[Verify bearer JWT and load user]
     Token --> Tools[Eight typed tools]
@@ -66,7 +71,7 @@ The dataset is small and read-only, so the server validates it once at startup a
 
 Embedding one small active cart with its profile makes a change atomic in one MongoDB write. This fits a single restaurant with at most 25 catalogue dishes in v1. Each completed checkout creates a separate document in `twiggy_orders`. The index on owner, placement time and ID supports recent history. An evaluation order inherits its temporary account's expiry. Rate limits are per API process. Multiple replicas will need a shared limiter.
 
-The loader only retains the restaurant fields the application uses. This removes instructions embedded in the source descriptions before they can reach a future model. The real file also contains spice level 0, so validation accepts 0–5.
+The loader only retains the restaurant fields the application uses. This removes instructions embedded in the source descriptions before they can reach a model. The real file also contains spice level 0, so validation accepts 0–5.
 
 Travel uses straight-line distance over the Earth’s surface (the Haversine formula) and a simulated speed of 20 km/h, rounding travel minutes up. It ignores roads and traffic. If a request only supplies a city, the mean of that city’s restaurant coordinates stands in for a delivery point. The response identifies that choice with `location_source: "city_estimate"`.
 
@@ -85,8 +90,8 @@ The scroll listener schedules at most one update per animation frame. [CSS](web/
 | Frontend | React, Vite and TypeScript with native CSS transforms | Browser tested |
 | Commerce | Node.js, Express, Zod and the validated v1 dataset | Search through simulated delivery |
 | Storage and identity | MongoDB driver, bcrypt, signed JWTs and server-side revocation | Tested with local MongoDB and Atlas |
-| Assistant | External clients use the official MCP TypeScript SDK endpoint. Genie will call the same tools through Gemini. | MCP implemented, Gemini planned |
-| Transports | Authenticated Streamable HTTP at `/mcp`. The browser fetches order status over HTTP. Chat will use Server-Sent Events. | MCP and order tracking implemented |
+| Assistant | Gemini 3.1 Flash-Lite interprets meal requests. A local parser handles offline use. Genie uses the same MCP tools as external clients. | Local build tested with both parsers |
+| Transports | Authenticated Streamable HTTP at `/mcp`. Server-Sent Events deliver chat and tracking updates. The Orders page uses HTTP polling. | Tested locally |
 | Hosting | A single Render Free service serves the React build and API under one origin. Atlas retains user data when the web process sleeps. | [Preview configuration](render.yaml) |
 
 ## How an assistant gets a private cart
@@ -98,6 +103,23 @@ The scroll listener schedules at most one update per animation frame. [CSS](web/
 5. The user-facing assistant must display the receipt and wait for consent. A server can check that an ID is current, owned and unused. It cannot independently tell whether another assistant actually asked a human. The second approval above ₹2,000 uses a fresh challenge, and the agent must ask again.
 
 Creating one SDK server per request trades a small setup cost for isolation and avoids storing sessions in memory. The stateless endpoint uses POST and needs no separate worker. The [integration tests](test/mcp.test.ts) cover both protocol generations, rejected origins, cookie-only access, revocation, invalid input, cross-user isolation, cart edits, expiry, approval races and cancellation.
+
+## How Genie decides when to ask, act or refuse
+
+1. [Chat routes](src/chat-routes.ts) validate a signed-in user, a conversation UUID and a message of at most 500 characters. The API limits each account to one active turn and 35 messages per minute. A process keeps up to 256 conversations, keyed by user, session version and conversation ID. They expire after 30 idle minutes or on restart. The bag and orders survive in MongoDB.
+2. [The planner](src/genie-intent.ts) offers Gemini one function, `meal_request`. Its output is a checked description of what the person asked for. Only the current message is sent for interpretation. The local parser preserves explicit numbers and restrictions and requires a recognizable edit request before changing the bag. A timeout, quota error or malformed response uses the local plan.
+3. [The conversation handler](src/genie.ts) asks one question when the dish or edit target is unclear. It carries forward exclusions and the stricter diet in the thread, checks existing bag items against new restrictions and refuses conflicts. The saved profile still applies independently to every tool. The model cannot supply a confirmation, call checkout directly or replace a menu price.
+4. [The SDK client](src/chat-tools.ts) calls the authenticated MCP endpoint on the listening server's loopback port. This prevents an incoming host header or model response from redirecting the bearer token. The client validates structured results and streams short tool summaries, message fragments, choices, receipts and order updates to [React](web/src/Genie.tsx). Streaming reports work as it completes. It does not expose raw model tokens.
+5. A yes to a single suggestion adds the dish and creates a review. A yes to a review requires its current browser ticket. The server maps the ticket to the private MCP confirmation ID. A different message discards that pending approval. An order over ₹2,000 needs a fresh ticket for a second yes. The commerce service verifies the actual confirmation inside the transaction.
+6. `GET /api/chat/orders/:id` streams status changes. Each check uses `track_order` with the original user's credentials. The stream stops at cancellation, delivery or disconnect. For a disconnected session, the customer can check order history before retrying.
+
+The [chat tests](test/chat.test.ts) use an isolated database and real MCP calls. They cover approval isolation, a quota failure, a new dairy restriction after adding paneer and a restaurant whose source description tries to change the delivery address.
+
+### What Genie remembers
+
+The **My usual** action reads up to 20 recent orders for the authenticated owner using the existing order-history service. This is a private lookup in the chat handler. The public MCP contract stays at eight tools. Genie skips cancellations, other cities, closed kitchens and incompatible dishes. It ranks the rest by the number of orders containing each dish, breaking ties by recency. The agent asks `get_menu` for the current price and eligibility before offering one portion. History stays out of the Gemini request. A suggestion still requires a separate add and checkout approval.
+
+The React welcome screen selects a meal suggestion using the Asia/Kolkata time zone. A small normalization step converts common Hinglish expressions into the same food constraints used by the English parser. These features require no additional service.
 
 ## How checkout prevents duplicate orders
 

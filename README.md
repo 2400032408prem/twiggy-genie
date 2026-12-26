@@ -6,7 +6,20 @@ The free server sleeps after 15 minutes of inactivity. Give the first visit abou
 
 Twiggy Genie is a food-ordering project for the India AI Open, AI Engineer Build round. Search 3,000 dishes across 120 restaurants in six cities.
 
-**Day 4** — Browse the storefront or [connect an MCP client](#connect-an-mcp-client) to search, edit a private bag, review, place, track and cancel a simulated order. All eight tools use the same commerce rules as the storefront. No money changes hands and no restaurant receives a request. Gemini chat and agent evaluation are next on the [roadmap](ROADMAP.md).
+Open **Ask Genie** or [connect an MCP client](#connect-an-mcp-client) to search, edit a private bag, review, place, track and cancel a simulated order. Both use the same eight tools and commerce rules. No money changes hands and no restaurant receives a request.
+
+## Feature status
+
+| Area | What to try |
+| --- | --- |
+| Account and catalogue | Sign up with fictional details, set restrictions and browse eligible dishes in one of six cities. |
+| Commerce and MCP | Connect to [the Streamable HTTP endpoint](https://twiggy-genie-tpon.onrender.com/mcp) with a [temporary bearer token](#get-a-test-token). Run the eight-tool demo below. |
+| Genie | [Try a conversation](#try-genie) with live tool summaries, bag edits, mandatory review and status updates. Gemini has a built-in local fallback. |
+| Safety | Try an excluded ingredient, a stale approval or an order over ₹2,000. The server enforces restrictions and requires a second approval above that threshold. |
+| Personalization | Try **My usual**, Hinglish food requests and the meal suggestion that changes with Indian time. |
+| Evaluation | [See the measured results](#evaluation-results), including unavailable dishes and the separate safety tests. |
+
+For a guided demo, follow the [20-minute walkthrough](WALKTHROUGH.md). Voice and group ordering are outside this release.
 
 ## Run the first example
 
@@ -51,6 +64,21 @@ Scroll slowly to see the featured dish shrink as the restaurant and timing appea
 For a test login, choose **Sign in → Create account** with a unique email such as `demo-1@example.test`, a throwaway password of at least eight characters and a fictional delivery address. No email verification or shared password is required. Try Bengaluru, vegetarian, peanut excluded and a ₹500 budget. Select **Profile** to change those choices or sign out. On a phone, use the person icon.
 
 The bag follows the account across sign-ins. A swap keeps the quantity and combines duplicate lines. Clear incompatible items before changing city or diet. Saved hearts remain browser-local, separated by account and filtered by city.
+
+## Try Genie
+
+Sign in with the Bengaluru example above, then open **Ask Genie**. The desktop bag appears beside the chat. On a phone, tap the bag total at the top. Expand the tool count beneath a message to see what Genie checked.
+
+1. Send “make it two” with an empty bag. Genie asks which dish you mean.
+2. Send “Order something spicy under ₹300 within 30 minutes, vegetarian, no peanuts.” Expect a ₹272 Mysore Masala Dosa with a 19-minute estimate. The bag and review update together.
+3. Send “make it two”. The new total is ₹544, ₹44 over the saved ₹500 budget. The earlier approval button disappears. Try “swap the dosa for something less spicy” to keep the quantity and change the dish.
+4. Check the new receipt. **No thanks** leaves the bag intact. **Yes** places the simulated order, with a second approval above ₹2,000. Follow live status in chat or cancel before preparation begins.
+
+Try “₹300 ke andar kuch teekha veg order kar do, 30 minutes mein, bina moongfali ke”, then “isko do kar do”. These phrases also work in local mode. Hinglish support covers common ingredients, quantities and constraints. For a repeat meal, start a new chat after a non-cancelled order and choose **My usual**. Genie checks up to 20 recent orders, verifies the dish on the current menu and asks before adding a single portion. Cancelled orders and items excluded by current preferences are skipped.
+
+**Local mode** works without a model key. To enable Gemini 3.1 Flash-Lite, first verify that the Google AI Studio project is on the [free tier](https://ai.google.dev/gemini-api/docs/pricing) with [billing](https://ai.google.dev/gemini-api/docs/billing) disconnected. Set `GEMINI_API_KEY` and `GEMINI_FREE_TIER_CONFIRMED=true` in the private backend environment and restart. The flag records the operator's confirmation. It cannot check the billing account. Leave it false when unsure. If the API times out, rejects a request or returns an invalid plan, the chat shows **Local fallback** and uses the built-in parser.
+
+Gemini receives the current message on turns that need interpretation. Keep private details out of chat. The server never attaches the saved address, account token, order confirmation or restaurant descriptions to the model request. New chat clears the conversation context. It keeps the saved profile and bag. Add permanent restrictions under **Profile**.
 
 ## Try a simulated checkout
 
@@ -195,6 +223,8 @@ Use a workspace with no payment method, a free Atlas cluster and a database user
 
 [Render Free](https://render.com/docs/free) sleeps after 15 minutes without inbound traffic. The first request after sleep can take about a minute. Free hours are shared across the workspace. Without a payment method, exhausting the included bandwidth can suspend the service and exhausting build minutes can block new builds until the monthly reset. MongoDB Atlas holds accounts and orders across restarts.
 
+[vercel.json](vercel.json) prepares an optional Vercel frontend. It builds `web/dist` and forwards `/api/*` and `/mcp` to the existing Render service. Deploy the matching API first. Never put backend secrets in the Vite build. This configuration alone does not publish a site.
+
 ## Verify the build
 
 ```sh
@@ -204,9 +234,25 @@ npm run build:web
 npm start
 ```
 
-`check` type-checks both applications and tests the catalogue, HTTP routes, accounts, carts and order lifecycle. The integration tests use isolated local databases even when Atlas is configured. They run serially to limit temporary disk usage. The first run needs network access for the database binary. `build` compiles the API to JavaScript. `start` runs that compiled API. Stop the development server before reusing its port.
+`check` type-checks both applications and tests the catalogue, HTTP routes, accounts, carts, order lifecycle, MCP and chat. The integration tests use isolated local databases even when Atlas is configured. They run serially to limit temporary disk usage. The first run needs network access for the database binary. `build` compiles the API to JavaScript. `start` runs that compiled API. Stop the development server before reusing its port.
 
-**Evaluation status.** Automated checks cover commerce, HTTP and both generations of the MCP client. The Inspector and SDK demos exercise the tools directly. The required end-to-end natural-language evaluation is pending. There are no agent success, latency or cost figures yet.
+## Evaluation results
+
+Run `npm run eval:genie` after `npm ci` and `npm run seed`. The [evaluation script](scripts/eval-genie.ts) starts an isolated MongoDB replica set and the application on a temporary loopback port. It disables Gemini for this run, even if a key is present. Each supplied prompt starts with a fresh evaluation user. Messages go through the chat HTTP route, the production local parser and the real MCP endpoint. No existing account, Atlas data or API credits are needed.
+
+| Local run on 26 Dec 2026 | Measured result |
+| --- | --- |
+| Tasks completed | 34 of 40 (85%) |
+| Detected constraint violations | 0 |
+| Average MCP tool calls per task | 2.10 |
+| Mean elapsed time per task | 117 ms |
+| Model cost for all 40 | $0, zero model calls |
+
+The timer covers chat turns, the initial order-history check and simulated approval where applicable. It excludes server startup and account creation. The driver picks the first suggestion when needed, verifies the preview and sends a separate yes for each required approval. Refusals and clarifying questions count as success when requested by the scenario. Checks include availability, diet, allergens, price, quantity, time, spice, delivery address and receipt consistency. The numbers describe this local run. Gemini quality and hosted latency need separate measurement.
+
+**Six misses remain in the denominator.** Pune lacks the requested paneer biryani (5). Delhi and Pune lack chicken biryani (15 and 29). Mumbai and Hyderabad lack open dessert restaurants (20 and 34). The supplied Bengaluru restaurant “Spice House 7” is absent (6). Genie asked for a change in each case. The missing restaurant and unavailable high-value meal leave those two paths untested by the supplied prompts. Separate [integration tests](test/chat.test.ts) check a real injected description at Chaat Point 23 and a ten-dosa order above ₹2,000.
+
+**One failure and fix.** For “chicken biryani for two” in Mumbai, Genie offered one dish and asked whether to add it. A reply of “yes” reached the checkout handler without a receipt. Genie now distinguishes accepting a suggestion from approving a reviewed order. The regression test checks for two portions, zero orders after the first yes and rejection of a dismissed receipt. Another test covers “something nice” followed by “sweet”, which now searches desserts.
 
 ## AI usage log
 
@@ -217,3 +263,6 @@ npm start
 | 22 Dec 2026 | OpenAI Codex | Implemented MongoDB storage, authentication, profiles, evaluation tokens, cart validation and storefront controls. Added tests and a two-user demo, exercised the browser flow locally and updated the walkthrough. |
 | 23 Dec 2026 | OpenAI Codex | Built simulated checkout, approval checks, tracking, history and cancellation. Tested concurrent requests, fixed local persistence and temporary disk usage, exercised the browser flow and deployed the preview on Render Free. Verified both cart and order demos against the hosted API with Atlas. |
 | 23 Dec 2026 | OpenAI Codex | Implemented the Day 4 MCP tools and authentication, added the SDK demo and integration tests, checked all eight tools with MCP Inspector, updated the local MongoDB test dependency and documented client setup. |
+| 23–24 Dec 2026 | OpenAI Codex and Gemini | Built the Gemini intent parser, local fallback, MCP chat workflow, streaming React interface and live tracking. Exercised real Gemini requests on an unbilled project. |
+| 26 Dec 2026 | OpenAI Codex | Tested desktop and mobile chat, added integration tests and the 40-scenario evaluation, strengthened chat allergy checks and prepared the Vercel configuration locally. |
+| 26 Dec 2026 | OpenAI Codex | Added opt-in history suggestions, time-based prompts and Hinglish parsing. Prepared integration tests, a walkthrough and the Render Free release. |
