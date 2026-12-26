@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Heart, MapPin, Search, ShoppingBag, UserRound, X } from "lucide-react";
-import { cities, featuredMeals, fetchMeals, photoIndex, type Meal } from "./catalogue";
-import { FoodMark, FoodPhoto, Hero, Stats } from "./Hero";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Heart, MapPin, ReceiptText, Search, ShoppingBag, UserRound, X } from "lucide-react";
+import { cities, fetchMeals, type Meal } from "./catalogue";
+import { DishPhoto, FoodMark, Hero, Stats } from "./Hero";
 import { Menu } from "./Menu";
 import { AccountForm } from "./AccountForm";
 import { Bag } from "./Bag";
@@ -63,26 +63,24 @@ export function App() {
     });
     return () => requestController.abort();
   }, [attempt]);
-  if (session === undefined) return <main className="connecting" role="status">
-    <img src="/genie.svg" alt="Twiggy Genie" />
-    {offline ? <>Couldn’t reach Twiggy.<button className="primary" onClick={refresh}>Try again</button></> : "Opening Twiggy…"}
-  </main>;
   // Recreate all local UI state at account and preference boundaries, never on a quantity edit.
-  return <Storefront key={JSON.stringify([session?.id, session?.profile])} session={session}
-    resume={resume} refresh={refresh} update={(next, dish) => {
+  return <Storefront key={JSON.stringify([session?.id, session?.profile])} session={session ?? null}
+    connecting={session === undefined} offline={offline} resume={resume} refresh={refresh} update={(next, dish) => {
       setResume(dish);
       setSession(next);
     }} />;
 }
 
 type StoreProps = {
+  connecting: boolean;
+  offline: boolean;
   session: Session | null;
   resume: string | null;
   update: (session: Session | null, resume: string | null) => void;
   refresh: () => void;
 };
 
-function Storefront({ session, update, resume, refresh }: StoreProps) {
+function Storefront({ session, update, resume, refresh, connecting, offline }: StoreProps) {
   const [guestCity, setCity] = useLocal("twiggy.city", cities[0]!);
   const city = session?.profile.city ?? guestCity;
   const [saved, setSaved] = useLocal<string[]>(session ? "twiggy.saved." + session.id : "twiggy.saved", []);
@@ -99,10 +97,18 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
   const [reload, setReload] = useState(0);
   const [atMenu, setAtMenu] = useState(false);
   const menu = useRef<HTMLElement>(null);
-  const featured = useMemo(() => {
-    const photos = featuredMeals(meals);
-    return photos.length ? photos : meals.slice(0, 1);
-  }, [meals]);
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]")) return;
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      event.preventDefault();
+      search.current?.focus();
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
   const signedIn = Boolean(session);
 
   useEffect(() => {
@@ -138,12 +144,12 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
         if (!controller.signal.aborted && error instanceof ApiError && error.code === "UNAUTHORIZED" && session) refresh();
       }
     }
-    if (!busy) window.addEventListener("focus", recheck);
+    if (!busy && !connecting) window.addEventListener("focus", recheck);
     return () => { controller.abort(); window.removeEventListener("focus", recheck); };
-  }, [session, busy, refresh]);
+  }, [session, busy, refresh, connecting]);
 
   useEffect(() => {
-    const update = () => setAtMenu((menu.current?.getBoundingClientRect().top ?? Infinity) <= 72);
+    const update = () => setAtMenu((menu.current?.getBoundingClientRect().top ?? Infinity) <= 132);
     update();
     window.addEventListener("scroll", update, { passive: true });
     return () => window.removeEventListener("scroll", update);
@@ -160,6 +166,10 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
   }
   async function edit(change: Change, nextPage?: Page) {
     if (busy) return false;
+    if (connecting) {
+      setFailure(offline ? "Ordering is offline. Reconnect to continue." : "Connecting to your account. Try again in a moment.");
+      return false;
+    }
     setBusy(true);
     setFailure("");
     try {
@@ -217,47 +227,72 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
     }
     setPage(null);
   }
+  function demo() {
+    void edit({ path: "/auth/demo", method: "POST", body: { city } });
+  }
+  function add(meal: Meal) {
+    if (!session) { pending.current = meal.id; setPage("account"); return; }
+    if (session.cart.items.length && session.cart.items[0]!.restaurantId !== meal.restaurant_id) {
+      setPage(meal);
+      return;
+    }
+    setPage("bag");
+    void edit({ path: "/cart/items", method: "POST", body: { dishId: meal.id } });
+  }
   const meal = typeof page === "object" ? page : null;
   const firstItem = session?.cart.items[0];
   const differentKitchen = meal && firstItem && firstItem.restaurantId !== meal.restaurant_id;
   const warning = failure && <div className="warning" role="alert">{failure}</div>;
 
   return <>
-    <header className={atMenu ? "in-menu" : ""}>
-      <button className="brand" aria-label="Twiggy Genie" onClick={() => window.scrollTo({ top: 0 })}>
-        <img src="/genie.svg" alt="" />Twiggy <em>Genie</em>
-      </button>
-      <nav aria-label="Main">
-        <button className={!atMenu ? "active" : ""} onClick={() => window.scrollTo({ top: 0 })}>Discover</button>
-        <button className={atMenu ? "active" : ""} onClick={browse}>Menu</button>
-        <button onClick={() => setPage("saved")}>Saved{favourites.length ? ` (${favourites.length})` : ""}</button>
-        {session && <button onClick={() => setPage("orders")}>Orders</button>}
-      </nav>
-      <div className="actions">
+    <header className="topbar">
+      <div className="top-inner">
+        <button className="brand" aria-label="Twiggy Genie" onClick={() => { setQuery(""); window.scrollTo({ top: 0 }); }}>
+          <img src="/genie.svg" alt="" />Twiggy <em>Genie</em>
+        </button>
         <button className="city" onClick={() => setPage(session ? "account" : "city")}><MapPin />{city}<ChevronDown /></button>
-        <button className="mobile-saved" aria-label="Saved dishes" onClick={() => setPage("saved")}><Heart /></button>
-        <button className="account" aria-label={session ? "Your profile" : "Sign in"} onClick={() => setPage("account")}>
-          <UserRound /><span>{session ? "Profile" : "Sign in"}</span>
-        </button>
-        <button className="bag" aria-label={`Bag, ${count} items`} onClick={() => setPage("bag")}>
-          <ShoppingBag /> <span>Bag</span><b>{count}</b>
-        </button>
+        <label className="search"><Search size={20} />
+          <input ref={search} aria-label="Search menu" type="search" value={query} placeholder="Search for food or restaurants"
+            onChange={e => { setQuery(e.target.value); if (!atMenu) browse(); }}
+            onKeyDown={event => { if (event.key === "Enter") { browse(); search.current?.blur(); } }} />
+          {!query && <kbd>/</kbd>}
+        </label>
+        <nav className="actions" aria-label="Main">
+          <button className="nav-icon" aria-label="Saved dishes" title="Saved dishes" onClick={() => setPage("saved")}>
+            <Heart fill={favourites.length ? "#ff572b" : "none"} /></button>
+          {session && <button className="nav-icon" aria-label="My orders" title="My orders" onClick={() => setPage("orders")}><ReceiptText /></button>}
+          <button className="account" aria-label={session ? "Your profile" : "Sign in"} onClick={() => setPage("account")}>
+            <UserRound /><span>{session ? (session.email ? "Profile" : "Guest") : "Sign in"}</span>
+          </button>
+          <button className="bag" aria-label={`Bag, ${count} items`} onClick={() => setPage("bag")}>
+            <ShoppingBag /> <span>Bag</span><b>{count}</b>
+          </button>
+        </nav>
       </div>
     </header>
-    <main>
-      <Hero key={city} featured={featured} open={setPage} browse={browse} ask={() => setPage("genie")} error={error} loading={loading} retry={() => setReload(n => n + 1)} />
+    <main className="shop">
+      {offline && <div className="offline" role="status">You can browse while ordering reconnects.
+        <button className="link" onClick={refresh}>Reconnect</button></div>}
+      <Hero city={city} browse={browse} ask={() => setPage("genie")} />
       <section id="menu" ref={menu}>
-        <Menu key={city} meals={meals} city={city} saved={saved} toggle={toggle} open={setPage}
+        <Menu key={city} query={query} resetQuery={() => setQuery("")} add={add} busy={busy} meals={meals} city={city} saved={saved} toggle={toggle} open={setPage}
           error={error} loading={loading} profile={session?.profile} retry={() => setReload(n => n + 1)} />
       </section>
+      <footer>Twiggy Genie · Simulated delivery · No payment or real orders</footer>
     </main>
     {atMenu && <button className="genie-float" onClick={() => setPage("genie")}><img src="/genie.svg" alt="" />Ask Genie</button>}
-    <Genie open={page === "genie"} city={city} session={session} close={() => setPage(null)}
+    <Genie demo={() => { pending.current = "genie"; demo(); }} connecting={connecting} failure={failure} open={page === "genie"} city={city} session={session} close={() => setPage(null)}
       login={() => { pending.current = "genie"; setPage("account"); }} orders={() => setPage("orders")}
       update={next => update(next, null)} refresh={refresh} busy={busy} setBusy={setBusy} />
     {(page === "account" || page === "signup") && <Modal title={session ? "Your profile" : page === "signup" ? "Join Twiggy" : "Welcome back"} close={() => setPage(null)}>
+      {!session && !offline && !connecting && <div className="guest-intro">
+        <button className="primary" disabled={busy} onClick={demo}>Continue as guest</button>
+        <small>Try a one-hour demo in {city}. No email or payment needed.</small>
+      </div>}
+      {connecting ? <><p role="status">{offline ? "Ordering is offline." : "Connecting to your account…"}</p>
+        {offline && <button className="primary" onClick={refresh}>Reconnect</button>}</> :
       <AccountForm session={session} city={city} signup={page === "signup"} busy={busy} error={failure}
-        switchMode={() => setPage(page === "account" ? "signup" : "account")} submit={change => void edit(change, null)} />
+        switchMode={() => setPage(page === "account" ? "signup" : "account")} submit={change => void edit(change, null)} />}
     </Modal>}
     {page === "city" && <Modal title="Choose your city" close={() => setPage(null)}>
       <p>Menus and saved dishes are specific to each city.</p>
@@ -273,7 +308,7 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
       <button className="primary" onClick={browse}><Search size={18} />Browse menu</button>
     </Modal>}
     {meal && <Modal title="Dish details" close={() => setPage(null)}>
-      {photoIndex(meal) >= 0 && <div className="detail-art"><FoodPhoto index={photoIndex(meal)} /></div>}
+      <div className="detail-art"><DishPhoto name={meal.name} /></div>
       <h3><FoodMark meal={meal} /> {meal.name}</h3>
       <p>{meal.place.name} · {meal.place.city} · {meal.place.cuisine}</p>
       <Stats meal={meal} />
@@ -292,15 +327,15 @@ function Storefront({ session, update, resume, refresh }: StoreProps) {
           else if (differentKitchen) setPage("bag");
           else void edit({ path: "/cart/items", method: "POST", body: { dishId: meal.id } }, "bag");
         }}>
-          {!session ? "Sign in to add" : differentKitchen ? "View bag" : `Add to bag · ₹${meal.price}`}</button>
+          {!session ? "Continue to add" : differentKitchen ? "View bag" : `Add to bag · ₹${meal.price}`}</button>
       </div>
     </Modal>}
     {page === "bag" && <Modal title="Your bag" close={() => setPage(null)}>
       {warning}
       {session ? <Bag session={session} meals={meals} busy={busy} browse={browse} edit={edit} clearError={() => setFailure("")}
         checkout={() => void checkout()} history={() => setPage("orders")} />
-        : <><p>Sign in to see your bag and keep it saved across devices.</p>
-          <button className="primary" onClick={() => { pending.current = "bag"; setPage("account"); }}>Sign in</button></>}
+        : <><p>Continue as a guest or sign in to access your bag across devices.</p>
+          <button className="primary" onClick={() => { pending.current = "bag"; setPage("account"); }}>Continue</button></>}
     </Modal>}
     {page === "review" && preview && <Modal key={preview.confirmationId}
       title={preview.stage === "second" ? "Confirm once more" : "Review order"} close={() => setPage("bag")}>

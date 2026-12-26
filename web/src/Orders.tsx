@@ -3,6 +3,7 @@ import { ArrowLeft, Check, ChevronRight, Clock3, CookingPot, House, MapPin, Pack
 import { stages, type Preview, type Receipt, type TrackedOrder } from "../../src/order-types";
 import { ApiError, changeSession, request, type Session } from "./api";
 import "./orders.css";
+import { DeliveryRoute } from "./DeliveryRoute";
 
 export type Placement = { kind: "second"; preview: Preview } | { kind: "placed"; order: TrackedOrder; session: Session };
 const statusLabel = (order: TrackedOrder) => stages.find(s => s.status === order.status)?.label ?? "Cancelled";
@@ -148,6 +149,7 @@ export function Tracker({ initial, session, history, refresh, busy, setBusy }: T
   return <>
     <div className="order-note">Simulation {orderNumber(order)} · {date.format(order.placedAt)}</div>
     <div className="live-status" aria-live="polite">{statusLabel(order)}</div>
+    {active >= 0 && <DeliveryRoute step={active} placedAt={order.placedAt} />}
     {active >= 0 && <ol className="delivery-steps" aria-label="Order progress">
       {stages.map((step, index) => {
         const Icon = index < active ? Check : icons[index]!;

@@ -6,6 +6,7 @@ import { CommerceError, changeCart, describeCart, type CartAction, type Profile 
 import type { Catalogue } from "./catalogue.js";
 import type { Account } from "./database.js";
 import { searchRestaurants } from "./search.js";
+import type { Conversation } from "./genie.js";
 
 const issuer = "twiggy-genie";
 const audience = "twiggy-commerce";
@@ -54,6 +55,10 @@ export class Accounts {
     return this.token(await this.create(profile));
   }
 
+  async demo(city: Profile["city"]) {
+    return this.create({ city, address: "Demo delivery address", diet: "nonveg", allergens: [], budget: 500 });
+  }
+
   async token(account: Account) {
     const lifetime = account.expiresAt ? evaluationSeconds : sessionSeconds;
     return new SignJWT({ version: account.sessionVersion })
@@ -76,7 +81,33 @@ export class Accounts {
 
   async logout(account: Account) {
     await this.users.updateOne({ _id: account._id, sessionVersion: account.sessionVersion },
-      { $inc: { sessionVersion: 1 }, $unset: { preview: "" } });
+      { $inc: { sessionVersion: 1 }, $unset: { preview: "", threads: "", chatLease: "" } });
+  }
+
+  // A different serverless instance can receive every turn. Acquire a short, owner-bound
+  // lease and keep a bounded set of structured choices, never a transcript or JWT.
+  async beginChat(user: Account, id: string) {
+    const now = Date.now();
+    const lease = randomUUID();
+    const owned = { _id: user._id, sessionVersion: user.sessionVersion };
+    const snapshot = await this.users.findOneAndUpdate({
+      ...owned, revision: user.revision,
+      $or: [{ chatLease: { $exists: false } }, { "chatLease.until": { $lte: now } }],
+    }, { $set: { chatLease: { id: lease, until: now + 120_000 } } },
+    { projection: { threads: 1 } });
+    if (!snapshot) throw new CommerceError("STALE_VERSION", "Your bag changed or another message is in progress. Please refresh.", 409);
+    const recent = (snapshot.threads ?? []).filter(t => t.state.touched + 30 * 60_000 > now);
+    const state: Conversation = recent.find(t => t.id === id)?.state ?? { touched: now, choices: [], allergens: [] };
+    state.touched = now;
+    return {
+      state,
+      finish: async () => {
+        const threads = [...recent.filter(t => t.id !== id).slice(-4), { id, state }];
+        const result = await this.users.updateOne({ ...owned, "chatLease.id": lease },
+          { $set: { threads }, $unset: { chatLease: "" } }, { ignoreUndefined: true });
+        if (!result.matchedCount) throw unauthorized();
+      },
+    };
   }
 
   view(account: Account) {

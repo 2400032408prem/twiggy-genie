@@ -12,7 +12,7 @@ flowchart LR
     Browser -->|Authenticated chat| Genie[Genie conversation handler]
     Genie -->|Current message only| Plan[Gemini meal_request or local parser]
     Plan -->|Validated intent| Genie
-    Genie -->|Official SDK client on loopback| MCP
+    Genie -->|Official SDK client| MCP
     Genie -->|Server-Sent Events| Browser
     Client[External assistant or MCP Inspector] --> MCP[Streamable HTTP /mcp]
     MCP --> Token[Verify bearer JWT and load user]
@@ -75,13 +75,13 @@ The loader only retains the restaurant fields the application uses. This removes
 
 Travel uses straight-line distance over the Earth’s surface (the Haversine formula) and a simulated speed of 20 km/h, rounding travel minutes up. It ignores roads and traffic. If a request only supplies a city, the mean of that city’s restaurant coordinates stands in for a delivery point. The response identifies that choice with `location_source: "city_estimate"`.
 
-## Storefront and scroll effect
+## Storefront and first load
 
 [React](web/src/App.tsx) restores the session on load. Guests browse by city. Signed-in menus use `/api/profile/menu` so the server applies the saved restrictions without putting coordinates or allergens in the URL. Optional filters narrow those results. Changing accounts resets the open dialogs, menu and saved-heart selection. Switching cities cancels the previous request. Dish images are illustrative. Prices, ratings, restaurant names and estimated delivery times come from the catalogue.
 
-[The hero component](web/src/Hero.tsx) reads the distance travelled inside a sticky section. Dividing it by the available scroll distance gives a number from 0 to 1. At 0 the full plate separates the words of the headline. At 1 the plate has rotated 38 degrees and shrunk to 74% of its original width. The restaurant and timing take the place of the headline.
+[The build](scripts/menus.ts) exports the six public menus from validated catalogue data. The browser can search, filter and browse these while session restoration runs. Signing in replaces the public view with the profile-filtered menu. The API rechecks every cart change. Guest demo accounts have no email, use a fixed profile and expire after one hour. An active session cannot be overwritten by the demo endpoint.
 
-The scroll listener schedules at most one update per animation frame. [CSS](web/src/style.css) moves the ingredients at different speeds. The dark menu scrolls over the next screen naturally. Reduced motion disables pinning time and transitions. The menu button jumps directly to the catalogue.
+[The storefront](web/src/storefront.css) uses an optional scroll effect and respects reduced motion. [The route illustration](web/src/DeliveryRoute.tsx) moves between the kitchen and the destination during the simulated delivery phase. Only a server-confirmed status shows arrival. No GPS or paid maps service is used.
 
 ## Technology decisions
 
@@ -92,7 +92,7 @@ The scroll listener schedules at most one update per animation frame. [CSS](web/
 | Storage and identity | MongoDB driver, bcrypt, signed JWTs and server-side revocation | Tested with local MongoDB and Atlas |
 | Assistant | Gemini 3.1 Flash-Lite interprets meal requests. A local parser handles offline use. Genie uses the same MCP tools as external clients. | Local build tested with both parsers |
 | Transports | Authenticated Streamable HTTP at `/mcp`. Server-Sent Events deliver chat and tracking updates. The Orders page uses HTTP polling. | Tested locally |
-| Hosting | A single Render Free service serves the React build and API under one origin. Atlas retains user data when the web process sleeps. | [Preview configuration](render.yaml) |
+| Hosting | Vercel Hobby serves static assets and a Node API under one origin. A separate Render Free service serves the same app and API as a backup. Both use Atlas. | [Vercel](vercel.json) and [Render](render.yaml) |
 
 ## How an assistant gets a private cart
 
@@ -106,10 +106,10 @@ Creating one SDK server per request trades a small setup cost for isolation and 
 
 ## How Genie decides when to ask, act or refuse
 
-1. [Chat routes](src/chat-routes.ts) validate a signed-in user, a conversation UUID and a message of at most 500 characters. The API limits each account to one active turn and 35 messages per minute. A process keeps up to 256 conversations, keyed by user, session version and conversation ID. They expire after 30 idle minutes or on restart. The bag and orders survive in MongoDB.
+1. [Chat routes](src/chat-routes.ts) validate a signed-in user, a conversation UUID and a message of at most 500 characters. A per-process rate limit allows 35 messages per minute per account. An atomic MongoDB lease guards each turn for up to two minutes. An account retains up to five structured conversation states. Turns ignore and then prune states older than 30 idle minutes. Logout clears them. A different serverless worker can pick up the next message without needing the raw transcript.
 2. [The planner](src/genie-intent.ts) offers Gemini one function, `meal_request`. Its output is a checked description of what the person asked for. Only the current message is sent for interpretation. The local parser preserves explicit numbers and restrictions and requires a recognizable edit request before changing the bag. A timeout, quota error or malformed response uses the local plan.
 3. [The conversation handler](src/genie.ts) asks one question when the dish or edit target is unclear. It carries forward exclusions and the stricter diet in the thread, checks existing bag items against new restrictions and refuses conflicts. The saved profile still applies independently to every tool. The model cannot supply a confirmation, call checkout directly or replace a menu price.
-4. [The SDK client](src/chat-tools.ts) calls the authenticated MCP endpoint on the listening server's loopback port. This prevents an incoming host header or model response from redirecting the bearer token. The client validates structured results and streams short tool summaries, message fragments, choices, receipts and order updates to [React](web/src/Genie.tsx). Streaming reports work as it completes. It does not expose raw model tokens.
+4. [The SDK client](src/chat-tools.ts) uses loopback Streamable HTTP on Render and in local development. Inside the Vercel function it uses the SDK’s paired in-memory transports and the same authenticated MCP server, rechecking account state on every call. External clients always use the public Streamable HTTP endpoint. The client validates structured results and streams short tool summaries, message fragments, choices, receipts and order updates to [React](web/src/Genie.tsx). Streaming reports work as it completes. It does not expose raw model tokens.
 5. A yes to a single suggestion adds the dish and creates a review. A yes to a review requires its current browser ticket. The server maps the ticket to the private MCP confirmation ID. A different message discards that pending approval. An order over ₹2,000 needs a fresh ticket for a second yes. The commerce service verifies the actual confirmation inside the transaction.
 6. `GET /api/chat/orders/:id` streams status changes. Each check uses `track_order` with the original user's credentials. The stream stops at cancellation, delivery or disconnect. For a disconnected session, the customer can check order history before retrying.
 

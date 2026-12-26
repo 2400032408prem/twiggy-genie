@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { MongoClient, MongoServerError } from "mongodb";
 import type { Line, Profile } from "./cart.js";
 import type { Preview, Receipt } from "./order-types.js";
+import type { Conversation } from "./genie.js";
 
 // The account, preferences and small active cart share a single write boundary.
 export type Account = {
@@ -13,6 +14,8 @@ export type Account = {
   cart: Line[];
   revision: number;
   sessionVersion: number;
+  chatLease?: { id: string; until: number };
+  threads?: { id: string; state: Conversation }[];
   preview?: Preview & { revision: number };
   expiresAt?: Date;
 };

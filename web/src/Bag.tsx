@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowLeft, ArrowLeftRight, Clock3, Minus, Plus, Trash2 } from "lucide-react";
 import type { Change, Session } from "./api";
 import type { Meal } from "./catalogue";
-import { FoodMark } from "./Hero";
+import { DishPhoto, FoodMark } from "./Hero";
 
 type Props = {
   session: Session;
@@ -45,6 +45,7 @@ export function Bag({ session, meals, busy, browse, edit, clearError, checkout, 
       <div className="kitchen"><strong>{cart.items[0]?.restaurant}</strong>
         <span><Clock3 size={15} />{cart.etaMinutes} min</span></div>
       {cart.items.map(item => <div className="line bag-line" key={item.dishId}>
+        <div className="bag-thumb"><DishPhoto name={item.name} /></div>
         <div><strong>{item.name}</strong><small>{item.quantity} × ₹{item.price} · ₹{item.subtotal}</small>
           <div className="line-actions">
             <button className="link" disabled={busy} onClick={() => { clearError(); setConfirmClear(false); setSwapId(item.dishId); }}>

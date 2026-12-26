@@ -43,7 +43,7 @@ const searchQuery = z.strictObject({
 export function createApp(catalogue: Catalogue, accounts?: Accounts, orders?: Orders, planner?: typeof interpret) {
   const app = express();
   app.disable("x-powered-by");
-  if (process.env.RENDER === "true") app.set("trust proxy", 1);
+  if (process.env.RENDER === "true" || process.env.VERCEL === "1") app.set("trust proxy", 1);
   app.use(express.json({ limit: "16kb" }));
 
   app.get("/api/health", (_req, res) => {

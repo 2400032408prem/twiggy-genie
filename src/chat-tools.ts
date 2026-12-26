@@ -1,4 +1,5 @@
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, InMemoryTransport, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { serverFor } from "./mcp.js";
 import type { z } from "zod";
 import type { Emit } from "./chat-types.js";
 import * as s from "./mcp-schemas.js";
@@ -13,19 +14,38 @@ export class ToolProblem extends Error {
   constructor(public code: string, message: string) { super(message); }
 }
 
-export async function openTools(port: number, token: string, emit: Emit, signal: AbortSignal) {
-  const client = new Client({ name: "twiggy-genie-web", version: "1.0.0" });
-  // The target comes from the listening socket, never an incoming Host header or a model URL.
-  const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:" + port + "/mcp"), {
-    requestInit: { headers: { Authorization: "Bearer " + token }, redirect: "error" },
-  });
-  try { await client.connect(transport, { signal, timeout: 10_000 }); }
-  catch (error) { await client.close(); throw error; }
+type Services = Parameters<typeof serverFor>[0];
+export async function openTools(port: number, token: string, emit: Emit, signal: AbortSignal, local?: Services) {
+  const newClient = () => new Client({ name: "twiggy-genie-web", version: "1.0.0" });
+  const client = newClient();
+  if (!local) {
+    // A listening Node server can use the public protocol over loopback.
+    const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:" + port + "/mcp"), {
+      requestInit: { headers: { Authorization: "Bearer " + token }, redirect: "error" },
+    });
+    try { await client.connect(transport, { signal, timeout: 10_000 }); }
+    catch (error) { await client.close(); throw error; }
+  }
+  async function invoke(name: string, args: Record<string, unknown>) {
+    const request = { name, arguments: args };
+    const options = { signal, timeout: 12_000 };
+    if (!local) return client.callTool(request, options);
+    // Functions have no persistent listening port. Use the SDK's linked transports
+    // and re-authenticate for each call, including after an earlier bag mutation.
+    const server = serverFor(local, await local.accounts.authenticate(token));
+    const peer = newClient();
+    const [left, right] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(right);
+      await peer.connect(left, options);
+      return await peer.callTool(request, options);
+    } finally { await Promise.allSettled([peer.close(), server.close()]); }
+  }
   return {
-    close: () => client.close(),
+    close: () => local ? Promise.resolve() : client.close(),
     async call<K extends Tool>(name: K, args: Record<string, unknown> = {}): Promise<z.output<(typeof outputs)[K]>> {
       signal.throwIfAborted();
-      const result = await client.callTool({ name, arguments: args }, { signal, timeout: 12_000 });
+      const result = await invoke(name, args);
       if (result.isError) {
         emit({ type: "tool", name, detail: "Request blocked", failed: true });
         const first = result.content[0];

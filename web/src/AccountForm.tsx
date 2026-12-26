@@ -53,6 +53,13 @@ export function AccountForm({ session, city, signup, switchMode, submit, error, 
       : { path: "/auth/signup", method: "POST", body: { email, password, profile: next } });
   }
 
+  if (session && !session.email) return <>
+    <p>Guest session in {city} · ₹{session.profile.budget} budget · All diets</p>
+    <p>This demo lasts one hour. Sign out to change city or use a personal account. Your guest bag and orders won’t carry over.</p>
+    {error && <div className="warning" role="alert">{error}</div>}
+    <button className="primary" disabled={busy} onClick={() => submit({ path: "/auth/logout", method: "POST", body: {} })}>
+      <LogOut size={16} />Sign out</button>
+  </>;
   return <form className="account-form" onSubmit={save}>
     {session ? <div className="signed-in"><span>{session.email}</span>
       <button className="link" type="button" disabled={busy}

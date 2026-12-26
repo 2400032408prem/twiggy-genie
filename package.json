@@ -14,8 +14,8 @@
   "scripts": {
     "seed": "tsx scripts/seed.ts",
     "dev": "node --dns-result-order=ipv4first --env-file-if-exists=.env --watch --import tsx src/server.ts",
-    "dev:web": "vite",
-    "build:web": "tsc -p web/tsconfig.json && vite build",
+    "dev:web": "tsx scripts/menus.ts && vite",
+    "build:web": "tsx scripts/menus.ts && tsc -p web/tsconfig.json && vite build",
     "build": "tsc -p tsconfig.json",
     "start": "node --dns-result-order=ipv4first --env-file-if-exists=.env dist/server.js",
     "demo": "tsx scripts/demo.ts",

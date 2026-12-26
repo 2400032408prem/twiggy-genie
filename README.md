@@ -1,8 +1,8 @@
 # Twiggy Genie
 
-[Open the live preview](https://twiggy-genie-tpon.onrender.com/) · [Check API health](https://twiggy-genie-tpon.onrender.com/api/health) · [See the architecture](ARCHITECTURE.md)
+[Open Twiggy Genie](https://twiggy-genie-sepia-xi.vercel.app/) · [Check API health](https://twiggy-genie-sepia-xi.vercel.app/api/health) · [See the architecture](ARCHITECTURE.md)
 
-The free server sleeps after 15 minutes of inactivity. Give the first visit about a minute to load. Sign up with fictional details to try the bag and checkout.
+For the quickest demo, open **Ask Genie → Try as guest**. The private one-hour session starts in the selected city with a ₹500 budget. Try “Order something spicy under ₹300 within 30 minutes, vegetarian, no peanuts” in Bengaluru, then “make it two”. Check the new total before approving. Use fictional details if you create a permanent profile.
 
 Twiggy Genie is a food-ordering project for the India AI Open, AI Engineer Build round. Search 3,000 dishes across 120 restaurants in six cities.
 
@@ -13,7 +13,7 @@ Open **Ask Genie** or [connect an MCP client](#connect-an-mcp-client) to search,
 | Area | What to try |
 | --- | --- |
 | Account and catalogue | Sign up with fictional details, set restrictions and browse eligible dishes in one of six cities. |
-| Commerce and MCP | Connect to [the Streamable HTTP endpoint](https://twiggy-genie-tpon.onrender.com/mcp) with a [temporary bearer token](#get-a-test-token). Run the eight-tool demo below. |
+| Commerce and MCP | Connect to [the Streamable HTTP endpoint](https://twiggy-genie-sepia-xi.vercel.app/mcp) with a [temporary bearer token](#get-a-test-token). Run the eight-tool demo below. |
 | Genie | [Try a conversation](#try-genie) with live tool summaries, bag edits, mandatory review and status updates. Gemini has a built-in local fallback. |
 | Safety | Try an excluded ingredient, a stale approval or an order over ₹2,000. The server enforces restrictions and requires a second approval above that threshold. |
 | Personalization | Try **My usual**, Hinglish food requests and the meal suggestion that changes with Indian time. |
@@ -59,7 +59,7 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 
 After installing and seeding, start `npm run dev` in one terminal and `npm run dev:web` in a second terminal. Open the local URL printed by Vite, normally [127.0.0.1:5173](http://127.0.0.1:5173/). Vite forwards requests under `/api` to Express on port 3000. If you change the API address, set `API_ORIGIN` in the Vite terminal too.
 
-Scroll slowly to see the featured dish shrink as the restaurant and timing appear. Click **Explore menu** to skip the animation. Try searching for “Mysore” in Bengaluru with **Under ₹300** and **Within 30 min** selected. Open the result to see its listed allergens and preview a quantity change in the bag.
+Browse the available categories or switch between **Dishes** and **Restaurants**. Search for “Mysore” in Bengaluru with **Under ₹300** and **Within 30 min** selected. Open a dish to see the listed allergens. Tap **Add** to try the bag and **Review order** to check the receipt. The route illustration in chat and order history follows the simulated delivery stages.
 
 For a test login, choose **Sign in → Create account** with a unique email such as `demo-1@example.test`, a throwaway password of at least eight characters and a fictional delivery address. No email verification or shared password is required. Try Bengaluru, vegetarian, peanut excluded and a ₹500 budget. Select **Profile** to change those choices or sign out. On a phone, use the person icon.
 
@@ -91,7 +91,7 @@ With the API running, execute `npm run demo:order` in another terminal. The [dem
 To run the same checks on the public preview from PowerShell, use the following commands after `npm ci`. Each demo uses fresh temporary accounts.
 
 ```powershell
-$env:API_ORIGIN = 'https://twiggy-genie-tpon.onrender.com'
+$env:API_ORIGIN = 'https://twiggy-genie-sepia-xi.vercel.app'
 npm run demo:cart
 npm run demo:order
 npm run demo:mcp
@@ -133,7 +133,7 @@ With the API running, execute `npm run demo:cart` in a second terminal. The [scr
 Send a JSON profile to `POST /api/eval/token`. Each call returns exactly `{"token":"…"}` for a new user with a fixed profile, an empty cart and a one-hour lifetime. Use that token for MCP and the protected HTTP routes below. Keep the same token for the entire task. A new request creates another user. The following PowerShell example keeps the token out of console output.
 
 ```powershell
-$origin = 'https://twiggy-genie-tpon.onrender.com'
+$origin = 'https://twiggy-genie-sepia-xi.vercel.app'
 # For local testing use $origin = 'http://127.0.0.1:3000'
 $api = "$origin/api"
 $profile = '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
@@ -144,7 +144,7 @@ Invoke-RestMethod -Method Get -Uri "$api/cart" -Headers $headers
 
 ## Connect an MCP client
 
-Use **Streamable HTTP** at `https://twiggy-genie-tpon.onrender.com/mcp` or `http://127.0.0.1:3000/mcp`. Send `Authorization: Bearer <token>` on every request. An unauthenticated visit returns 401. The endpoint supports stateless POST requests, so an authenticated GET returns 405. The health link above can wake the free server before connecting.
+Use **Streamable HTTP** at `https://twiggy-genie-sepia-xi.vercel.app/mcp` or `http://127.0.0.1:3000/mcp`. Send `Authorization: Bearer <token>` on every request. An unauthenticated visit returns 401. The endpoint supports stateless POST requests, so an authenticated GET returns 405. The health link above can wake the free server before connecting.
 
 **Quick check.** After `npm ci`, run `npm run demo:mcp` against the local API or set `API_ORIGIN` to the live origin in the example above. The [demo](scripts/demo-mcp.ts) uses the official MCP client, discovers all eight schemas, creates two temporary users and exercises one simulated checkout. It checks isolation, blocked dishes, approval reuse, tracking and cancellation. No model key is required.
 
@@ -191,6 +191,7 @@ Send JSON for writes other than DELETE. Use the browser session cookie or an `Au
 | Method and route | Input or response |
 | --- | --- |
 | `POST /api/auth/signup` | `email`, `password` (8 characters minimum, 72 bytes maximum) and `profile`. Use the evaluation fields plus `address` and optional `location` with numeric `lat` and `lng`. Budget defaults to ₹500. |
+| `POST /api/auth/demo` | Send only `city`. Starts an isolated one-hour guest session with a fixed profile and a simulated address. |
 | `POST /api/auth/login` | `email` and `password`. Sets a 24-hour HTTP-only cookie. |
 | `GET /api/auth/session` | Current session or `null` for a guest. Invalid or expired credentials return 401. |
 | `POST /api/auth/logout` | Send `{}`. Clears the cookie and revokes this account's existing sessions on all devices. |
@@ -215,15 +216,19 @@ Use the same authentication as the cart. All timestamps in these responses are U
 
 An expired, edited, replaced or consumed review returns 409. Review the current bag again before confirming. Another user's order appears as 404. If a response is lost, check order history before trying again.
 
-## Free Render preview
+## Hosting on free plans
+
+[The primary site](https://twiggy-genie-sepia-xi.vercel.app/) uses Vercel Hobby. [The build](vercel.json) verifies the dataset and creates a static menu per city. Vercel serves those files and the React app directly. A [Node function](api/index.mjs) runs the same Express API and MCP endpoint in Singapore, with a shared MongoDB connection per warm worker. A first request can still take longer to initialize. The app does not depend on Render waking up.
+
+To deploy your own copy, configure the production variables described above privately in the Vercel project. Use a separate signing secret per deployment. Keep Gemini disabled unless the project is confirmed to have no billing. Run the Vercel CLI from the project root with the supplied configuration. Keep tokens and cookies on the same origin that issued them.
+
+### [Render Free backup](https://twiggy-genie-tpon.onrender.com/)
 
 [render.yaml](render.yaml) describes one Free Node web service in Singapore with automatic deploys disabled. It installs build tools, checks the dataset, builds Express and React, and starts the compiled API. In production, Express serves `web/dist` at the same address as `/api` so the browser can use secure cookies. Health checks use `/api/health`.
 
 Use a workspace with no payment method, a free Atlas cluster and a database user restricted to this app. For a Blueprint deployment, enter `MONGODB_URI` privately when prompted. Render generates `JWT_SECRET`. For a manual service, supply both as private environment variables or in a Render secret file named `.env`. Keep both out of Git and the frontend. Use only one of these deployment methods to avoid duplicate services.
 
 [Render Free](https://render.com/docs/free) sleeps after 15 minutes without inbound traffic. The first request after sleep can take about a minute. Free hours are shared across the workspace. Without a payment method, exhausting the included bandwidth can suspend the service and exhausting build minutes can block new builds until the monthly reset. MongoDB Atlas holds accounts and orders across restarts.
-
-[vercel.json](vercel.json) prepares an optional Vercel frontend. It builds `web/dist` and forwards `/api/*` and `/mcp` to the existing Render service. Deploy the matching API first. Never put backend secrets in the Vite build. This configuration alone does not publish a site.
 
 ## Verify the build
 
@@ -266,3 +271,4 @@ The timer covers chat turns, the initial order-history check and simulated appro
 | 23–24 Dec 2026 | OpenAI Codex and Gemini | Built the Gemini intent parser, local fallback, MCP chat workflow, streaming React interface and live tracking. Exercised real Gemini requests on an unbilled project. |
 | 26 Dec 2026 | OpenAI Codex | Tested desktop and mobile chat, added integration tests and the 40-scenario evaluation, strengthened chat allergy checks and prepared the Vercel configuration locally. |
 | 26 Dec 2026 | OpenAI Codex | Added opt-in history suggestions, time-based prompts and Hinglish parsing. Prepared integration tests, a walkthrough and the Render Free release. |
+| 27 Dec 2026 | OpenAI Codex and built-in ImageGen | Redesigned the mobile and desktop menu, added [dish illustrations and prompts](web/IMAGES.md), guest sessions and a simulated delivery map. Deployed an independent Vercel Hobby app, persisted conversation state across workers and exercised the public MCP and chat flows. |

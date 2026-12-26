@@ -203,3 +203,23 @@ test("parallel edits with the same revision cannot overwrite each other", async 
   await Promise.all(results.map(r => r.text()));
   assert.equal((await call("GET", "/cart", auth)).data.count, 1);
 });
+
+test("guest sessions are private, fixed, short-lived and never replace an active login", async () => {
+  await call("POST", "/auth/demo", {}, { city: "Anywhere" }, 400);
+  await call("POST", "/auth/demo", {}, { city: "Delhi", budget: 1000 }, 400);
+  const guest = await call("POST", "/auth/demo", {}, { city: "Delhi" }, 201);
+  assert.match(guest.cookie!, /HttpOnly/);
+  assert.match(guest.cookie!, /Max-Age=3[56]\d{2}/);
+  assert.equal(guest.data.profile.city, "Delhi");
+  assert.equal(guest.data.profile.budget, 500);
+  assert.equal(guest.data.email, undefined);
+  const auth = { cookie: guest.cookie!.split(";")[0]! };
+  await call("POST", "/auth/demo", auth, { city: "Mumbai" }, 409);
+  await call("PUT", "/profile", auth, delivery, 403);
+  const other = await call("POST", "/auth/demo", {}, { city: "Delhi" }, 201);
+  assert.notEqual(guest.data.id, other.data.id);
+  const user = await db.users.findOne({ _id: guest.data.id });
+  assert.ok(user?.expiresAt && user.expiresAt.getTime() <= Date.now() + 3_600_000);
+  await call("POST", "/auth/logout", auth, {}, 204);
+  await call("GET", "/auth/session", auth, undefined, 401);
+});

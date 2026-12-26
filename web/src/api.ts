@@ -1,6 +1,6 @@
 import type { Cart, Profile } from "../../src/cart.js";
 
-export type Session = { id: string; email: string; profile: Profile; cart: Cart; revision: number };
+export type Session = { id: string; email?: string; profile: Profile; cart: Cart; revision: number };
 export type Change = { path: string; method: "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown };
 
 export class ApiError extends Error {

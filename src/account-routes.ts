@@ -41,7 +41,8 @@ export function accountRoutes(accounts: Accounts, orders?: Orders, catalogue?: C
 
   async function signedIn(res: Response, user: Account) {
     const token = await accounts.token(user);
-    res.cookie(cookie, token, { ...cookieOptions, maxAge: sessionSeconds * 1000 });
+    const maxAge = user.expiresAt ? user.expiresAt.getTime() - Date.now() : sessionSeconds * 1000;
+    res.cookie(cookie, token, { ...cookieOptions, maxAge });
     res.json(accounts.view(user));
   }
 
@@ -62,6 +63,16 @@ export function accountRoutes(accounts: Accounts, orders?: Orders, catalogue?: C
     const profile = evalProfile.parse(req.body);
     const token = await accounts.evaluationToken({ ...profile, address: `Evaluation address, ${profile.city}` });
     res.json({ token });
+  });
+  router.post("/auth/demo", authLimit, async (req, res) => {
+    if (requestToken(req)) {
+      const active = await accounts.authenticate(requestToken(req)).catch(error => {
+        if (!(error instanceof CommerceError && error.code === "UNAUTHORIZED")) throw error;
+      });
+      if (active) throw new CommerceError("STALE_VERSION", "You already have an active session.", 409);
+    }
+    const { city } = evalProfile.pick({ city: true }).strict().parse(req.body);
+    await signedIn(res.status(201), await accounts.demo(city));
   });
   router.post("/auth/signup", authLimit, async (req, res) => {
     const { email, password, profile } = signup.parse(req.body);
@@ -92,7 +103,7 @@ export function accountRoutes(accounts: Accounts, orders?: Orders, catalogue?: C
     next();
   });
   const user = (res: Response): Account => res.locals.account;
-  if (orders && catalogue) router.use("/chat", chatRoutes(catalogue, requestToken, orders, planner));
+  if (orders && catalogue) router.use("/chat", chatRoutes(catalogue, requestToken, orders, accounts, planner));
   router.get("/profile", (_req, res) => { res.json(user(res).profile); });
   router.get("/profile/menu", (_req, res) => { res.json({ restaurants: accounts.menu(user(res)) }); });
   router.put("/profile", async (req, res) => {

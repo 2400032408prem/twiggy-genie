@@ -1,6 +1,6 @@
 # Twiggy Genie in 20 minutes
 
-Open the [storefront](https://twiggy-genie-tpon.onrender.com/), the [architecture diagram](ARCHITECTURE.md) and the [evaluation results](README.md#evaluation-results). Use fictional account details. If the free host is waking up, wait for the [health check](https://twiggy-genie-tpon.onrender.com/api/health) to show 120 restaurants and 3,000 dishes.
+Open the [storefront](https://twiggy-genie-sepia-xi.vercel.app/), the [architecture diagram](ARCHITECTURE.md) and the [evaluation results](README.md#evaluation-results). Use fictional account details. The [health check](https://twiggy-genie-sepia-xi.vercel.app/api/health) should show 120 restaurants and 3,000 dishes. For a quick trial, select **Ask Genie → Try as guest**. For the profile-safety checks below, use a registered account.
 
 ## Minutes 0–3 · Find one meal
 
@@ -16,7 +16,7 @@ Send “make it two”. The ₹544 total is ₹44 over the profile budget. Try �
 
 ## Minutes 6–10 · Explain the MCP boundary
 
-Follow [the SDK client](src/chat-tools.ts) to [the MCP endpoint](src/mcp.ts). The browser holds an HTTP-only session cookie. The backend passes the signed credential to the SDK on loopback. External assistants use the [test token route](README.md#get-a-test-token). The server binds each request to one account. No tool accepts an arbitrary owner or a price.
+Follow [the SDK client](src/chat-tools.ts) to [the MCP endpoint](src/mcp.ts). The browser holds an HTTP-only session cookie. The server validates the signed credential on every tool call. The web agent uses linked SDK transports on Vercel and HTTP over loopback on Render. External assistants use the [test token route](README.md#get-a-test-token). The server binds each request to one account. No tool accepts an arbitrary owner or a price.
 
 Run `npm run demo:mcp` with the local server running. The [demo](scripts/demo-mcp.ts) creates two temporary accounts, discovers eight tools, rejects unsafe dishes, checks isolated bags and tries to replay an approval. Explain why an external client must ask its own user for consent.
 
@@ -36,4 +36,4 @@ In Mumbai, “chicken biryani for two” produced one suggestion. A yes to addin
 
 Run `npm run eval:genie`. The [driver](scripts/eval-genie.ts) exercises the HTTP and MCP paths with the local parser. Explain the 34 successful tasks, the six missing catalogue matches and why the separate injection and high-value tests matter. The $0 model cost applies to this offline run. A future evaluation should measure real-model latency and quality separately.
 
-The current single process keeps chat context in memory. Orders and bags persist in MongoDB. For multiple instances, move conversation state and rate limits to a shared store. For real delivery, replace the simulator with a provider and add explicit payment authorization.
+Chat choices, orders and bags survive worker changes in MongoDB. The request rate limits are local to each worker. A deployment at larger scale would need shared rate limiting. For real delivery, replace the simulator with a provider and add explicit payment authorization.

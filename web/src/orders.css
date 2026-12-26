@@ -42,3 +42,7 @@
   header:has(nav button:nth-child(4)) nav { display: none; }
   header:has(nav button:nth-child(4)) .mobile-saved { display: grid; place-items: center; }
 }
+
+.route-map { position: relative; border-radius: 15px; overflow: hidden; margin: 14px 0; border: 1px solid #ede7e1; }
+.route-map > svg { display: block; width: 100%; }
+.route-map > span { position: absolute; bottom: 6px; right: 7px; border-radius: 12px; padding: 3px 7px; background: #fffffff0; color: #61584d; font-size: .66rem; font-weight: 600; }

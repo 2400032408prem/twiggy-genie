@@ -3,11 +3,12 @@ import { ArrowUp, Check, ChevronDown, Clock3, Flame, MapPin, Plus, RotateCcw, Sh
 import type { ChatEvent, ReviewCard, OrderCard, Suggestion } from "../../src/chat-types";
 import type { Engine } from "../../src/genie-intent";
 import { request, type Session } from "./api";
-import { FoodPhoto } from "./Hero";
-import { photos } from "./catalogue";
+import { DishPhoto } from "./Hero";
 import "./genie.css";
+import { DeliveryRoute } from "./DeliveryRoute";
 
 type Props = {
+  demo: () => void; connecting: boolean; failure: string;
   open: boolean; session: Session | null; city: string; busy: boolean;
   close: () => void; login: () => void; orders: () => void; refresh: () => void;
   setBusy: (value: boolean) => void; update: (session: Session) => void;
@@ -60,8 +61,7 @@ async function readStream(response: Response, onEvent: (event: ChatEvent) => voi
 }
 
 function DishArt({ name }: { name: string }) {
-  const index = photos.indexOf(name.split(" (")[0]!);
-  return <span className="genie-art">{index < 0 ? <Soup size={22} /> : <FoodPhoto index={index} />}</span>;
+  return <span className="genie-art"><DishPhoto name={name} /></span>;
 }
 function Review({ review, send, active }: { review: ReviewCard; send: (message: string) => void; active: boolean }) {
   const [expired, setExpired] = useState(Date.now() >= review.expires_at);
@@ -88,6 +88,7 @@ function Progress({ order, active, send }: { order: OrderCard; active: boolean; 
   return <div className="genie-progress">
     <strong>{status[step] ?? "Order cancelled"}</strong>
     <small>#{order.order_id.slice(0, 8).toUpperCase()} · ₹{order.cart.total} · {order.cart.items[0]?.restaurant}</small>
+    {step >= 0 && <DeliveryRoute step={step} placedAt={order.placed_at} />}
     {step >= 0 && <div className="genie-meter">{stages.map((s, i) => <i className={i <= step ? "reached" : ""} key={s} />)}</div>}
     {active && order.can_cancel && (confirm ? <div className="genie-next">
       <button onClick={() => send("Cancel order")}>Yes, cancel order</button>
@@ -96,7 +97,7 @@ function Progress({ order, active, send }: { order: OrderCard; active: boolean; 
   </div>;
 }
 
-export function Genie({ open, close, city, session, busy, setBusy, update, login, orders, refresh }: Props) {
+export function Genie({ demo, connecting, failure, open, close, city, session, busy, setBusy, update, login, orders, refresh }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -197,7 +198,7 @@ export function Genie({ open, close, city, session, busy, setBusy, update, login
     <div className="genie-body">
       <div className="genie-top">
         <img src="/genie.svg" alt="" /><div><strong>Genie</strong>
-          <small>{city} · {engine === "gemini" ? "Gemini" : engine === "fallback" ? "Local fallback" : session ? "Local mode" : "Food assistant"}</small></div>
+          <small>{city} · {engine === "gemini" ? "Gemini" : engine === "fallback" ? "Local fallback" : engine === "local" ? "Local mode" : "Food assistant"}</small></div>
         <div className="genie-controls">
           {session && <button className="genie-toggle" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
             <ShoppingBag size={16} />{cart?.count ?? 0} · ₹{cart?.total ?? 0}<ChevronDown size={14} /></button>}
@@ -211,7 +212,7 @@ export function Genie({ open, close, city, session, busy, setBusy, update, login
             {!messages.length && <div className="genie-hello">
               <img src="/genie.svg" alt="" />
               <h2>What are you <em>craving?</em></h2>
-              <p>{session ? "Tell me your budget, timing or favourite dish. I’ll check the menu in " + city + "." : "Sign in so I can check your preferences, find a meal and update your bag."}</p>
+              <p>{session ? "Tell me your budget, timing or favourite dish. I’ll check the menu in " + city + "." : "Try a one-hour guest session in " + city + " with a ₹500 budget, or sign in to use your preferences."}</p>
               {session && <div className="genie-chips">{mealIdeas().map(s => <button key={s.label} onClick={() => send(s.text)}><s.icon size={16} />{s.label}</button>)}</div>}
             </div>}
             {messages.map((m, i) => {
@@ -245,8 +246,13 @@ export function Genie({ open, close, city, session, busy, setBusy, update, login
               <input ref={input} aria-label="Message Genie" placeholder="Ask for a dish or change your bag…" maxLength={500}
                 value={text} onChange={e => setText(e.target.value)} autoComplete="off" />
               <button type="submit" aria-label="Send message" disabled={busy || !text.trim()}><ArrowUp size={22} /></button>
-            </form> : <button className="primary" onClick={login}>Sign in to chat</button>}
-            <small>{session && engine !== "local" ? "Messages may go to Gemini · " : ""}Simulated orders only · No payment or real delivery</small>
+            </form> : <>
+              {failure && <div className="warning" role="alert">{failure}</div>}
+              <div className="chat-auth"><button className="primary" disabled={busy || connecting} onClick={demo}>
+                {connecting ? "Connecting…" : busy ? "Opening…" : "Try as guest"}</button>
+                <button className="link" disabled={busy} onClick={login}>Sign in</button></div>
+            </>}
+            <small>{engine !== "local" ? "Messages may go to Gemini · " : ""}Simulated orders only · No payment or real delivery</small>
           </div>
         </div>
         <aside aria-label="Live bag" className={"genie-bag" + (expanded ? " expanded" : "")}>

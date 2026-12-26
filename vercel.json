@@ -1,9 +1,17 @@
 {
-  "framework": "vite",
-  "buildCommand": "npm run build:web",
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "regions": ["sin1"],
+  "buildCommand": "npm run seed && npm run build && npm run build:web",
   "outputDirectory": "web/dist",
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "{dist/**,data/restaurants.json,data/dishes.json}",
+      "maxDuration": 180
+    }
+  },
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://twiggy-genie-tpon.onrender.com/api/:path*" },
-    { "source": "/mcp", "destination": "https://twiggy-genie-tpon.onrender.com/mcp" }
+    { "source": "/api/:twiggyRoute*", "destination": "/api/index" },
+    { "source": "/mcp", "destination": "/api/index" }
   ]
 }

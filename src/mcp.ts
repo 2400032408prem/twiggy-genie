@@ -84,7 +84,7 @@ async function result(work: () => object | Promise<object>): Promise<CallToolRes
   }
 }
 
-function serverFor({ catalogue, accounts, orders }: Services, user: Account) {
+export function serverFor({ catalogue, accounts, orders }: Services, user: Account) {
   const server = new McpServer({ name: "twiggy-genie", version: "1.0.0" }, {
     instructions: "Simulated food orders only. Preserve allergies and diet. Clarify ambiguous requests. Show the complete review and wait for explicit approval before each placement attempt. Never silently exceed a budget.",
   });
@@ -147,6 +147,11 @@ function serverFor({ catalogue, accounts, orders }: Services, user: Account) {
 export function mcpEndpoint(services: Services): RequestHandler {
   const hosts = ["localhost", "127.0.0.1", "[::1]"];
   if (process.env.RENDER_EXTERNAL_HOSTNAME) hosts.push(process.env.RENDER_EXTERNAL_HOSTNAME);
+  if (process.env.VERCEL === "1") {
+    for (const name of [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_BRANCH_URL]) {
+      if (name) hosts.push(name);
+    }
+  }
   const validHost = hostHeaderValidation(hosts);
   const validOrigin = originValidation(hosts);
   return async (req, res) => {

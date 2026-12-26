@@ -1,12 +1,7 @@
-.connecting { display: grid; justify-items: center; align-content: center; min-height: 100svh; gap: 18px; }
-.connecting img { width: 54px; }
-.actions { gap: clamp(14px,1.55vw,28px); }
 .account, .link, .signed-in, .line-actions, .choices, .choices button, .kitchen, .kitchen span,
 .swap-option, .mode { display: flex; align-items: center; }
 .account { gap: 6px; min-height: 40px; font-size: .96rem; letter-spacing: -.02em; }
 .account svg { width: 19px; }
-.turn .no-photo { width: 100%; }
-.turn .no-photo svg { width: 35%; height: auto; }
 .account-form { display: grid; gap: 15px; }
 .account-form label, .account-form legend { font-weight: 650; font-size: .88rem; }
 .account-form label { display: grid; gap: 6px; min-width: 0; }
@@ -48,16 +43,10 @@
 .swap-option strong { margin-left: auto; }
 @media (max-width: 1220px) {
   .account span { display: none; }
-  nav { position: static; transform: none; gap: 22px; }
-}
-@media (max-width: 960px) {
-  nav { display: none; }
-  .mobile-saved { display: grid; place-items: center; }
-  .mobile-saved svg { width: 19px; }
 }
 @media (max-width: 540px) {
   .actions { gap: 11px; }
-  .account, .mobile-saved { min-height: 40px; min-width: 22px; }
+  .account { min-height: 40px; min-width: 22px; }
   .account { justify-content: center; }
   .sheet .primary { padding: 15px 16px; }
   .line-actions { gap: 12px; }
