@@ -2,7 +2,7 @@
 
 [Open Twiggy Genie](https://twiggy-genie-sepia-xi.vercel.app/) · [Check API health](https://twiggy-genie-sepia-xi.vercel.app/api/health) · [See the architecture](ARCHITECTURE.md)
 
-For the quickest demo, open **Ask Genie → Try as guest**. The private one-hour session starts in the selected city with a ₹500 budget. Try “Order something spicy under ₹300 within 30 minutes, vegetarian, no peanuts” in Bengaluru, then “make it two”. Check the new total before approving. Use fictional details if you create a permanent profile.
+For the quickest demo, choose Bengaluru and type “Order something spicy under ₹300 within 30 minutes, vegetarian, no peanuts” on the homepage. Select **Ask Genie → Try as guest**. Your request carries into a private one-hour session. Check the dish, arrival time and remaining budget. Try “make it two” to see how Genie handles the ₹300 request and the guest’s saved ₹500 budget before approving anything. Use fictional details if you create a permanent profile.
 
 Twiggy Genie is a food-ordering project for the India AI Open, AI Engineer Build round. Search 3,000 dishes across 120 restaurants in six cities.
 
@@ -59,7 +59,7 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 
 After installing and seeding, start `npm run dev` in one terminal and `npm run dev:web` in a second terminal. Open the local URL printed by Vite, normally [127.0.0.1:5173](http://127.0.0.1:5173/). Vite forwards requests under `/api` to Express on port 3000. If you change the API address, set `API_ORIGIN` in the Vite terminal too.
 
-Browse the available categories or switch between **Dishes** and **Restaurants**. Search for “Mysore” in Bengaluru with **Under ₹300** and **Within 30 min** selected. Open a dish to see the listed allergens. Tap **Add** to try the bag and **Review order** to check the receipt. The route illustration in chat and order history follows the simulated delivery stages.
+Browse the available categories or switch between **Dishes** and **Restaurants**. Search for “Mysore” in Bengaluru. In **Filters**, select **Under ₹300** and **Within 30 min**. Open a dish to see the listed allergens. Tap **+** to try the bag and **Review order** to check the receipt. The route illustration in chat and order history follows the simulated delivery stages.
 
 For a test login, choose **Sign in → Create account** with a unique email such as `demo-1@example.test`, a throwaway password of at least eight characters and a fictional delivery address. No email verification or shared password is required. Try Bengaluru, vegetarian, peanut excluded and a ₹500 budget. Select **Profile** to change those choices or sign out. On a phone, use the person icon.
 
@@ -272,3 +272,4 @@ The timer covers chat turns, the initial order-history check and simulated appro
 | 26 Dec 2026 | OpenAI Codex | Tested desktop and mobile chat, added integration tests and the 40-scenario evaluation, strengthened chat allergy checks and prepared the Vercel configuration locally. |
 | 26 Dec 2026 | OpenAI Codex | Added opt-in history suggestions, time-based prompts and Hinglish parsing. Prepared integration tests, a walkthrough and the Render Free release. |
 | 27 Dec 2026 | OpenAI Codex and built-in ImageGen | Redesigned the mobile and desktop menu, added [dish illustrations and prompts](web/IMAGES.md), guest sessions and a simulated delivery map. Deployed an independent Vercel Hobby app, persisted conversation state across workers and exercised the public MCP and chat flows. |
+| 27 Dec 2026 | OpenAI Codex and built-in ImageGen | Added [original storefront artwork](web/IMAGES.md#illustrated-storefront), the homepage chat field and illustrated categories. Tested the phone and desktop layouts, the handoff to guest chat and separate request and profile budgets at checkout. |

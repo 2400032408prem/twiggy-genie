@@ -3,11 +3,13 @@ import { ArrowUp, Check, ChevronDown, Clock3, Flame, MapPin, Plus, RotateCcw, Sh
 import type { ChatEvent, ReviewCard, OrderCard, Suggestion } from "../../src/chat-types";
 import type { Engine } from "../../src/genie-intent";
 import { request, type Session } from "./api";
-import { DishPhoto } from "./Hero";
+import { DishPhoto, Illustration } from "./Hero";
+import type { Meal } from "./catalogue";
 import "./genie.css";
 import { DeliveryRoute } from "./DeliveryRoute";
 
 type Props = {
+  meals: Meal[]; question: string; consume: () => void;
   demo: () => void; connecting: boolean; failure: string;
   open: boolean; session: Session | null; city: string; busy: boolean;
   close: () => void; login: () => void; orders: () => void; refresh: () => void;
@@ -63,7 +65,10 @@ async function readStream(response: Response, onEvent: (event: ChatEvent) => voi
 function DishArt({ name }: { name: string }) {
   return <span className="genie-art"><DishPhoto name={name} /></span>;
 }
-function Review({ review, send, active }: { review: ReviewCard; send: (message: string) => void; active: boolean }) {
+function Review({ review, meals, send, active }: { review: ReviewCard; meals: Meal[]; send: (message: string) => void; active: boolean }) {
+  const budget = review.requested_budget?.amount ?? review.budget;
+  const remaining = budget - review.cart.total;
+  const atStrictLimit = remaining === 0 && review.requested_budget?.exclusive;
   const [expired, setExpired] = useState(Date.now() >= review.expires_at);
   useEffect(() => {
     const timeout = window.setTimeout(() => setExpired(true), Math.max(0, review.expires_at - Date.now()));
@@ -72,8 +77,29 @@ function Review({ review, send, active }: { review: ReviewCard; send: (message: 
   return <div className="genie-receipt">
     <strong>{review.stage === "second" ? "Confirm once more" : "Review your order"}</strong>
     <small>{review.cart.items[0]?.restaurant} · {review.cart.eta_minutes} min</small>
-    {review.cart.items.map(i => <div key={i.dish_id}><span>{i.quantity} × {i.name}</span><b>₹{i.subtotal}</b></div>)}
+    {review.cart.items.map(i => {
+      const meal = meals.find(m => m.id === i.dish_id);
+      return <div key={i.dish_id} className="receipt-meal">
+        <DishArt name={i.name} />
+        <span>{i.quantity} × {i.name}
+          {meal && <small>
+            {meal.jain_friendly && meal.veg_type === "veg" ? "Jain-friendly" : { veg: "Vegetarian", egg: "Contains egg", nonveg: "Non-vegetarian" }[meal.veg_type]}
+            {" · "}Spice {meal.spice_level}/5
+            <br />{meal.allergens.length ? "Listed allergens · " + meal.allergens.join(", ").replaceAll("_", " ") : "No allergens listed"}
+          </small>}
+        </span>
+        <b>₹{i.subtotal}</b>
+      </div>;
+    })}
     <div><strong>Total</strong><strong>₹{review.cart.total}</strong></div>
+    <small className={remaining < 0 || atStrictLimit ? "genie-error" : ""}>
+      {atStrictLimit ? `You asked to stay under ₹${budget}`
+        : remaining < 0 ? `₹${-remaining} over your ₹${budget} budget`
+        : review.requested_budget?.exclusive ? `₹${remaining} below your ₹${budget} limit`
+        : `₹${remaining} left of your ₹${budget} budget`}
+    </small>
+    {review.cart.over_budget && budget !== review.budget &&
+      <small className="genie-error">Exceeds your saved ₹{review.budget} budget</small>}
     <small><MapPin size={14} /> {review.delivery.address}, {review.delivery.city}</small>
     {active && (expired ? <button onClick={() => send("Review bag")}>Refresh expired review</button> :
       <div className="genie-next"><button onClick={() => send("Yes")}>{review.stage === "second" ? "Yes, confirm again" :
@@ -97,7 +123,7 @@ function Progress({ order, active, send }: { order: OrderCard; active: boolean; 
   </div>;
 }
 
-export function Genie({ demo, connecting, failure, open, close, city, session, busy, setBusy, update, login, orders, refresh }: Props) {
+export function Genie({ meals, question, consume, demo, connecting, failure, open, close, city, session, busy, setBusy, update, login, orders, refresh }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -141,7 +167,14 @@ export function Genie({ demo, connecting, failure, open, close, city, session, b
     return () => stream.close();
   }, [watch, messages.length]);
 
-  async function send(raw: string) {
+  // A homepage request can survive sign-in, but never carries an earlier order approval.
+  useEffect(() => {
+    if (!open || !session || !question || busy || sending.current) return;
+    consume();
+    void send(question, true);
+  }, [open, session, question, busy]);
+
+  async function send(raw: string, fromHome = false) {
     const message = raw.trim();
     if (!session) { login(); return; }
     if (busy || sending.current || !message) return;
@@ -156,7 +189,7 @@ export function Genie({ demo, connecting, failure, open, close, city, session, b
       const response = await fetch("/api/chat", {
         method: "POST", credentials: "same-origin", signal: controller.signal,
         headers: { "Content-Type": "application/json", "If-Match": `"${session.id}:${session.revision}"` },
-        body: JSON.stringify({ message, conversation: thread, ticket: last?.review?.ticket }),
+        body: JSON.stringify({ message, conversation: thread, ticket: fromHome ? undefined : last?.review?.ticket }),
       });
       if ([401, 409].includes(response.status)) { refresh(); return; }
       if (response.status === 429) { answer.text = "Please wait a minute before sending another request."; draw(); return; }
@@ -202,7 +235,7 @@ export function Genie({ demo, connecting, failure, open, close, city, session, b
         <div className="genie-controls">
           {session && <button className="genie-toggle" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
             <ShoppingBag size={16} />{cart?.count ?? 0} · ₹{cart?.total ?? 0}<ChevronDown size={14} /></button>}
-          <button className="genie-circle" disabled={busy} aria-label="New chat" title="New chat" onClick={reset}><RotateCcw size={18} /></button>
+          {session && <button className="genie-circle" disabled={busy} aria-label="New chat" title="New chat" onClick={() => { consume(); reset(); }}><RotateCcw size={18} /></button>}
           <button className="genie-circle" disabled={busy} aria-label="Close Genie" onClick={close}><X size={20} /></button>
         </div>
       </div>
@@ -211,9 +244,10 @@ export function Genie({ demo, connecting, failure, open, close, city, session, b
           <div className="genie-feed" ref={list} role="log" aria-label="Conversation">
             {!messages.length && <div className="genie-hello">
               <img src="/genie.svg" alt="" />
-              <h2>What are you <em>craving?</em></h2>
-              <p>{session ? "Tell me your budget, timing or favourite dish. I’ll check the menu in " + city + "." : "Try a one-hour guest session in " + city + " with a ₹500 budget, or sign in to use your preferences."}</p>
-              {session && <div className="genie-chips">{mealIdeas().map(s => <button key={s.label} onClick={() => send(s.text)}><s.icon size={16} />{s.label}</button>)}</div>}
+              <h2>{question ? <>Let’s find <em>your meal.</em></> : <>What are you <em>craving?</em></>}</h2>
+              {question && <blockquote>{question}</blockquote>}
+              <p>{session ? "Tell me your budget, timing or favourite dish. I’ll check the menu in " + city + "." : "Explore " + city + " as a guest for one hour with a ₹500 budget, or sign in for your saved preferences."}</p>
+              {session && !question && <div className="genie-chips">{mealIdeas().map(s => <button key={s.label} onClick={() => send(s.text)}><s.icon size={16} />{s.label}</button>)}</div>}
             </div>}
             {messages.map((m, i) => {
               const current = i === messages.length - 1;
@@ -223,18 +257,18 @@ export function Genie({ demo, connecting, failure, open, close, city, session, b
               return <div className="genie-turn" key={i}>
                 <p className="genie-question">{m.question}</p>
                 <div className="genie-answer"><img src="/genie.svg" alt="Genie" /><div>
-                  {!!m.tools.length && <details className="genie-trace"><summary>{m.tools.length} tool {m.tools.length === 1 ? "call" : "calls"} <ChevronDown size={13} /></summary>
+                  {!!m.tools.length && <details className="genie-trace"><summary>{toolNames[m.tools.at(-1)!.name]} · {m.tools.length} tool {m.tools.length === 1 ? "call" : "calls"} <ChevronDown size={13} /></summary>
                     {m.tools.map((tool, j) => <div key={j}>{tool.failed ? <X size={13} /> : <Check size={13} />}
                       <span>{toolNames[tool.name]} · {tool.detail}<small>{tool.name}</small></span></div>)}</details>}
                   {m.text && <p className={m.failed ? "genie-error" : ""}>{m.text}</p>}
-                  {busy && current && !m.text && <span className="genie-wait" role="status">{m.tools.length ? "Checking the details…" : "Thinking…"}</span>}
+                  {busy && current && !m.text && <span className="genie-wait" role="status"><i /><i /><i />{m.tools.length ? "Checking the details…" : "Checking local menus…"}</span>}
                   {m.choices?.map((choice, index) => <button className="genie-pick" key={choice.id} disabled={!active}
                     onClick={() => send("Add " + ["first", "second", "third"][index])}>
                     <DishArt name={choice.name} /><span><strong>{choice.name}</strong>
                       <small>{choice.restaurant} · {choice.minutes} min · Spice {choice.spice}/5</small>
                       <small>{choice.quantity > 1 ? choice.quantity + " × " : ""}₹{choice.price}{choice.allergens.length ? " · Contains " + choice.allergens.join(", ").replaceAll("_", " ") : ""}</small></span>
                     {active && <Plus size={18} />}</button>)}
-                  {m.review && <Review review={m.review} send={send} active={active} />}
+                  {m.review && <Review meals={meals} review={m.review} send={send} active={active} />}
                   {order && <Progress order={order} active={active} send={send} />}
                 </div></div>
               </div>;
@@ -264,7 +298,7 @@ export function Genie({ demo, connecting, failure, open, close, city, session, b
             <div className="genie-total">Total <b>₹{cart.total}</b></div>
             {cart.overBudget && <small className="genie-error">₹{cart.total - session!.profile.budget} over budget</small>}
             <button className="genie-review" disabled={busy} onClick={() => send("Review bag")}>Review bag</button>
-          </> : <div className="genie-empty"><ShoppingBag size={32} /><strong>Your bag is empty</strong><small>Items you add will appear here.</small></div>}
+          </> : <div className="genie-empty"><Illustration cell={13} /><strong>Your bag is empty</strong><small>Items you add will appear here.</small></div>}
           {session && <div className="genie-profile"><p><MapPin size={15} /> {session.profile.city} · ₹{session.profile.budget} budget</p>
             <small>{{ veg: "Vegetarian", nonveg: "All dishes", jain: "Jain", eggetarian: "Eggetarian" }[session.profile.diet]}
               {session.profile.allergens.length ? " · No " + session.profile.allergens.join(", ").replaceAll("_", " ") : ""}</small>

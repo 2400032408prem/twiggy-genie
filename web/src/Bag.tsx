@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowLeft, ArrowLeftRight, Clock3, Minus, Plus, Trash2 } from "lucide-react";
 import type { Change, Session } from "./api";
 import type { Meal } from "./catalogue";
-import { DishPhoto, FoodMark } from "./Hero";
+import { DishPhoto, FoodMark, Illustration } from "./Hero";
 
 type Props = {
   session: Session;
@@ -71,7 +71,7 @@ export function Bag({ session, meals, busy, browse, edit, clearError, checkout, 
         }}>Remove all items</button>
         <button className="link" onClick={() => setConfirmClear(false)}>Keep items</button>
       </div> : <button className="link clear-bag" disabled={busy} onClick={() => setConfirmClear(true)}>Clear bag</button>}
-    </> : <p>Your {profile.city} bag is empty. Pick a dish to get started.</p>}
+    </> : <div className="empty"><Illustration cell={13} /><h3>Your bag is empty</h3><p>Pick a dish from the {profile.city} menu to get started.</p></div>}
     <div className="bag-nav">
       <button className="link" disabled={busy} onClick={history}>My orders</button>
       <button className="link" disabled={busy} onClick={browse}>Explore menu</button>

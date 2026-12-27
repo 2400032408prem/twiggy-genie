@@ -3,6 +3,7 @@ import { ArrowLeft, Check, ChevronRight, Clock3, CookingPot, House, MapPin, Pack
 import { stages, type Preview, type Receipt, type TrackedOrder } from "../../src/order-types";
 import { ApiError, changeSession, request, type Session } from "./api";
 import "./orders.css";
+import { Illustration } from "./Hero";
 import { DeliveryRoute } from "./DeliveryRoute";
 
 export type Placement = { kind: "second"; preview: Preview } | { kind: "placed"; order: TrackedOrder; session: Session };
@@ -92,7 +93,7 @@ export function OrderHistory({ session, refresh, open, browse }: Owner & { open:
 
   if (error) return <><p>Couldn’t refresh your orders.</p><button className="link" onClick={() => setAttempt(n => n + 1)}>Retry</button></>;
   if (!rows) return <p role="status">Loading orders…</p>;
-  if (!rows.length) return <><p>No orders yet. Your simulated deliveries will appear here.</p>
+  if (!rows.length) return <><div className="empty"><Illustration cell={14} /><h3>No orders yet</h3><p>Your simulated deliveries will appear here.</p></div>
     <button className="primary" onClick={browse}>Explore menu</button></>;
   return <>
     <div className="order-note">Recent simulated orders</div>

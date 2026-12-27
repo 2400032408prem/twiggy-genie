@@ -95,8 +95,12 @@ test("the same real MCP bag handles follow-ups, a milder swap and an explicit ap
   const a = await user();
   const first = await a.send("Order something spicy under 300 in 30 minutes, no peanuts, vegetarian");
   assert.equal(first.review?.cart.total, 272);
+  assert.deepEqual(first.review?.requested_budget, { amount: 300, exclusive: true });
+  assert.equal(first.review?.budget, 500);
   const pair = await a.send("make it two");
   assert.equal(pair.review?.cart.total, 544);
+  assert.deepEqual(pair.review?.requested_budget, first.review?.requested_budget);
+  assert.match(pair.text, /₹244 above your ₹300 request/);
   assert.match(pair.text, /₹44 above/);
   const swap = await a.send("swap the dosa for something less spicy");
   assert.ok(swap.calls.includes("get_menu"));
@@ -112,6 +116,20 @@ test("the same real MCP bag handles follow-ups, a milder swap and an explicit ap
   assert.equal((await a.send("cancel order")).order?.status, "CANCELLED");
   const tracked = await fetch(base + "/chat/orders/" + placed.order?.order_id, { headers: a.headers });
   assert.match(await tracked.text(), /CANCELLED/);
+});
+
+test("choosing a dish carries the request budget until the bag is cleared", async () => {
+  const a = await user();
+  const options = await a.send("Show me dosas up to ₹300");
+  assert.ok(options.choices?.length);
+  const added = await a.send("add first");
+  assert.deepEqual(added.review?.requested_budget, { amount: 300, exclusive: false });
+  assert.deepEqual((await a.send("review bag")).review?.requested_budget, added.review?.requested_budget);
+  await a.send("clear bag");
+  const next = await a.send("order dosa");
+  assert.ok(next.review);
+  assert.equal(next.review.requested_budget, undefined);
+  assert.equal(next.review.budget, 500);
 });
 
 test("approval cannot cross accounts or skip the second question above ₹2,000", async () => {

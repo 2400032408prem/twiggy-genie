@@ -2,14 +2,17 @@
 
 :root {
   font-family: "DM Sans Variable", Arial, sans-serif;
-  --ink: #211f20;
-  --ivory: #fffaf4;
-  --orange: #fa541c;
-  --edge: max(5vw, (100vw - 1240px) / 2);
-  --muted: #736f6d;
-  --border: #e7e4e1;
+  --ink: #172d25;
+  --pine: #113e2e;
+  --paper: #fcfbf6;
+  --serif: "Instrument Serif", Georgia, serif;
+  --ivory: #fffdf6;
+  --orange: #ea531d;
+  --edge: max(5vw, (100vw - 1280px) / 2);
+  --muted: #636e65;
+  --border: #e1e4da;
   color: var(--ink);
-  background: #fff;
+  background: var(--paper);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   scroll-behavior: smooth;
@@ -21,21 +24,19 @@ button,input,select { font: inherit; color: inherit; }
 button,select { cursor: pointer; }
 button { padding: 0; border: 0; background: transparent; font-weight: 650; }
 button:disabled { cursor: default; opacity: .6; }
-button:focus-visible,select:focus-visible,input:focus-visible { outline: 3px solid #2682ee; outline-offset: 3px; }
+button:focus-visible,select:focus-visible,input:focus-visible { outline: 3px solid #e88b36; outline-offset: 3px; }
 svg { flex-shrink: 0; stroke-width: 1.9; }
 em { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; font-style: italic; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .row,.line,dl div,.stepper,.city-row,.primary,.round,.stats,.stats span { display: flex; align-items: center; }
 .row,.line,dl div { justify-content: space-between; gap: 14px; }
 .primary,.round { justify-content: center; border-radius: 50px; }
-.primary { min-height: 48px; padding: 12px 24px; color: white; background: var(--ink); gap: 9px; letter-spacing: -.02em; }
-.primary:hover { background: #433831; }
+.primary { min-height: 48px; padding: 12px 24px; color: white; background: var(--pine); gap: 9px; letter-spacing: -.02em; }
+.primary:hover { background: #265940; }
 .round { height: 41px; width: 41px; background: #f6f5f3; flex-shrink: 0; }
 .round:hover { background: #f1ece5; }
 .round svg { width: 20px; }
 .round[aria-pressed=true] { color: #e14718; }
-.photo { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
-.sprite { background-image: url(/images/menu.webp); background-size: 300% 300%; background-repeat: no-repeat; }
 .food-mark { display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1.5px solid; color: #148345; border-radius: 3px; flex-shrink: 0; }
 .food-mark::after { content: ""; width: 56%; height: 56%; background: currentColor; border-radius: 50%; }
 .food-mark.nonveg { color: #db3926; }

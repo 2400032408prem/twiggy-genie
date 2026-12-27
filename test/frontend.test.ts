@@ -2,34 +2,34 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { allergen, cities, loadCatalogue } from "../src/catalogue.js";
 import { searchRestaurants } from "../src/search.js";
-import { allergenNames, cities as selectableCities, dishPhotos, featuredMeals, menuCategories, photoIndex } from "../web/src/catalogue.js";
+import { allergenNames, cities as selectableCities, dishName, dishPhotos, featuredMeal, menuCategories } from "../web/src/catalogue.js";
 
 test("the menu offers every supported city and allergen", () => {
   assert.deepEqual(new Set(selectableCities), new Set(cities));
   assert.deepEqual(new Set(allergenNames), new Set(allergen.options));
 });
 
-test("each city has distinct featured dishes from its own open restaurants", () => {
+test("category illustrations and the hero only link to eligible meals in the selected city", () => {
   const catalogue = loadCatalogue();
   for (const city of cities) {
     const results = searchRestaurants(catalogue, { city, diet: "nonveg", allergens: [] });
     const meals = results.flatMap(({ restaurant, dishes }) => dishes.map(d => ({ ...d, place: restaurant })));
-    const featured = featuredMeals(meals);
+    const featured = featuredMeal(meals);
     const categories = menuCategories(meals);
     assert.ok(categories.length > 0);
     for (const category of categories) assert.ok(meals.some(category.matches));
     assert.deepEqual(menuCategories([]), []);
     if (city === "Bengaluru") assert.ok(!categories.some(category => category.name === "Biryani"));
-    assert.ok(featured.length > 1, city);
-    assert.equal(new Set(featured.map(photoIndex)).size, featured.length);
-    for (const item of featured) {
-      assert.ok(item.place.is_open && item.place.city === city);
-      assert.ok(photoIndex(item) >= 0 && photoIndex(item) < 8);
-      assert.equal(item.price, catalogue.byDishId.get(item.id)?.price);
-      assert.ok(item.eta_minutes >= item.prep_minutes);
+    assert.equal(new Set(categories.map(c => c.image)).size, categories.length);
+    assert.ok(categories.every(c => c.image >= 1 && c.image <= 12));
+    assert.equal(!!featured, meals.some(m => dishName(m) === "Paneer Butter Masala"));
+    if (featured) {
+      assert.ok(featured.place.is_open && featured.place.city === city);
+      assert.equal(dishName(featured), "Paneer Butter Masala");
+      assert.equal(featured.price, catalogue.byDishId.get(featured.id)?.price);
     }
   }
-  assert.deepEqual(featuredMeals([]), []);
+  assert.equal(featuredMeal([]), undefined);
 });
 
 test("every base dish in the catalogue maps to a dedicated menu photograph", () => {

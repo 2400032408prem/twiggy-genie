@@ -10,7 +10,8 @@ const intent = z.strictObject({
   minSpice: z.int().min(0).max(5).optional(), maxSpice: z.int().min(0).max(5).optional(),
   allergens: z.array(allergen).max(7).optional(),
 });
-export type Intent = z.infer<typeof intent>;
+// Search uses an inclusive whole-rupee cap. Keep the original comparison for the receipt.
+export type Intent = z.infer<typeof intent> & { exclusiveBudget?: boolean };
 export type Engine = "local" | "gemini" | "fallback";
 export const model = "gemini-3.1-flash-lite";
 export const geminiReady = () => Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_FREE_TIER_CONFIRMED === "true");
@@ -80,8 +81,9 @@ export function localIntent(message: string, catalogue: Catalogue): Intent {
     : /\b(view|show|what.*in|my)\b.*\b(cart|bag)\b/.test(text) ? "cart"
     : /\b(order|add|get me|give me|i want|i.ll have|i would like|bring me)\b/.test(text) ? "order"
     : "search";
+  const exclusiveBudget = !!limit && /under|below|less than/.test(limit[1]!);
   return { action, query: named?.[1] ?? dish, cuisine: named ? undefined : cuisine, quantity,
-    budget: limit ? Number(limit[2]) - (/under|below|less than/.test(limit[1]!) ? 1 : 0) : undefined,
+    budget: limit ? Number(limit[2]) - Number(exclusiveBudget) : undefined, exclusiveBudget,
     minutes: minutes ? Number(minutes[1]) : undefined, minSpice: spicy ? 4 : undefined, maxSpice: mild ? 2 : undefined,
     diet: preference, allergens: avoided };
 }

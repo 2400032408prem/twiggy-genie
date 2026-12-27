@@ -5,7 +5,10 @@ export type Suggestion = {
   id: string; name: string; restaurant: string; kitchen: string; price: number;
   minutes: number; spice: number; quantity: number; allergens: string[];
 };
-export type ReviewCard = Omit<z.infer<typeof schemas.previewOutput>, "confirmation_id"> & { ticket: string };
+export type RequestedBudget = { amount: number; exclusive: boolean };
+export type ReviewCard = Omit<z.infer<typeof schemas.previewOutput>, "confirmation_id"> & {
+  ticket: string; requested_budget?: RequestedBudget;
+};
 export type OrderCard = z.infer<typeof schemas.orderOutput>;
 export type ChatEvent =
   | { type: "text"; text: string }

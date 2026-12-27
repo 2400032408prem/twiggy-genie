@@ -113,7 +113,9 @@ Creating one SDK server per request trades a small setup cost for isolation and 
 5. A yes to a single suggestion adds the dish and creates a review. A yes to a review requires its current browser ticket. The server maps the ticket to the private MCP confirmation ID. A different message discards that pending approval. An order over ₹2,000 needs a fresh ticket for a second yes. The commerce service verifies the actual confirmation inside the transaction.
 6. `GET /api/chat/orders/:id` streams status changes. Each check uses `track_order` with the original user's credentials. The stream stops at cancellation, delivery or disconnect. For a disconnected session, the customer can check order history before retrying.
 
-The [chat tests](test/chat.test.ts) use an isolated database and real MCP calls. They cover approval isolation, a quota failure, a new dairy restriction after adding paneer and a restaurant whose source description tries to change the delivery address.
+The homepage keeps a typed request in React while the user signs in or starts a guest session. It sends that request once without any prior checkout ticket. For “under ₹300”, search uses ₹299 as its inclusive cap. The receipt keeps the original ₹300 limit, so a ₹272 dish shows ₹28 below it. Quantity changes retain the limit. Clearing the bag or placing the order ends it. The saved profile budget still governs the commerce service’s approval checks.
+
+The [chat tests](test/chat.test.ts) use an isolated database and real MCP calls. They cover approval isolation, request and profile budgets, a quota failure, a new dairy restriction after adding paneer and a restaurant whose source description tries to change the delivery address.
 
 ### What Genie remembers
 

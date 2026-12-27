@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import type { Account } from "./database.js";
 import type { Allergen, Catalogue, Diet } from "./catalogue.js";
-import type { Emit, OrderCard, Suggestion } from "./chat-types.js";
+import type { Emit, OrderCard, RequestedBudget, Suggestion } from "./chat-types.js";
 import type { cartOutput, previewOutput, menuOutput } from "./mcp-schemas.js";
 import { interpret, normalizeRequest, type Intent } from "./genie-intent.js";
 import type { ChatTools } from "./chat-tools.js";
@@ -15,6 +15,7 @@ type Menu = z.infer<typeof menuOutput>;
 export type Conversation = {
   touched: number; choices: Suggestion[]; pending?: { id: string; review: Review };
   orderId?: string; allergens: Allergen[]; diet?: Diet; previous?: Intent;
+  choiceBudget?: RequestedBudget; orderBudget?: RequestedBudget;
 };
 export type Turn = { message: string; ticket?: string };
 const yes = /^(?:yes(?: please| confirm| place (?:it|the order)| go ahead)?|confirm(?: order)?|go ahead|haan|hanji)$/i;
@@ -48,7 +49,9 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
   const say = (value: string) => emit({ type: "text", text: value });
   const pending = state.pending;
   const choices = state.choices;
+  const choiceBudget = state.choiceBudget;
   state.choices = [];
+  state.choiceBudget = undefined;
   state.pending = undefined;
   // A restriction mentioned in chat can be stricter than the saved profile.
   // Recheck the entire bag, including items added before that message.
@@ -66,11 +69,19 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
     state.choices = [];
     const { confirmation_id: _private, ...safe } = p;
     const difference = p.cart.total - p.budget;
-    const excess = difference > 0 ? " That’s ₹" + difference + " above your ₹" + p.budget + " budget for this order only." : "";
+    // The chat limit is specific to this bag. Only the saved budget controls MCP approval.
+    const limit = state.orderBudget;
+    let requestedExcess = "";
+    if (limit && limit.amount !== p.budget && p.cart.total > limit.amount) {
+      requestedExcess = " That’s ₹" + (p.cart.total - limit.amount) + " above your ₹" + limit.amount + " request.";
+    } else if (limit?.exclusive && p.cart.total === limit.amount) {
+      requestedExcess = " You asked to stay under ₹" + limit.amount + ".";
+    }
+    const excess = difference > 0 ? " You’re ₹" + difference + " above your saved ₹" + p.budget + " budget." : "";
     const warning = p.stage === "second" ? "You approved the total once. I need a second yes to place it."
       : p.cart.needs_extra_confirmation ? "This total needs two separate approvals." : "Shall I place this simulated order?";
-    say("Your total is ₹" + p.cart.total + "." + excess + " " + warning);
-    emit({ type: "review", review: { ...safe, ticket } });
+    say("Your total is ₹" + p.cart.total + "." + requestedExcess + excess + " " + warning);
+    emit({ type: "review", review: { ...safe, ticket, requested_budget: limit } });
   };
   const review = async (ids = user.cart.map(line => line.dishId)) => {
     if (ids.some(id => !allowed(id))) return blockedBag();
@@ -84,10 +95,12 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
   const showBag = (bag: Bag) => say(bag.count
     ? bag.items.map(i => i.quantity + " × " + i.name).join(", ") + " · ₹" + bag.total + ". "
     : "Your bag is empty. What would you like to try?");
-  const edit = async (args: Record<string, unknown>) => {
+  const edit = async (args: Record<string, unknown>, requestedBudget?: RequestedBudget) => {
     const target = args.replacement_id ?? args.dish_id;
     if (args.action !== "remove" && typeof target === "string" && !allowed(target)) return blockedBag();
     const { cart } = await tools.call("add_to_cart", args);
+    if (!cart.count) state.orderBudget = undefined;
+    else if (requestedBudget !== undefined || !user.cart.length) state.orderBudget = requestedBudget;
     state.choices = [];
     if (!cart.count) return say("Your bag is empty.");
     showBag(cart);
@@ -98,14 +111,17 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
     // A yes to the single-dish suggestion adds it for review. It cannot also approve checkout.
     if (!turn.ticket && !pending && choices.length === 1) {
       const pick = choices[0]!;
-      return edit({ dish_id: pick.id, quantity: pick.quantity });
+      return edit({ dish_id: pick.id, quantity: pick.quantity }, choiceBudget);
     }
     if (!pending || !turn.ticket || turn.ticket !== pending.id) return say("Please review your bag first. I need a fresh confirmation.");
     if (pending.review.expires_at <= Date.now()) return say("That review expired. Ask me to review your bag again.");
     const result = await tools.call("place_order", { confirmation_id: pending.review.confirmation_id,
       accept_over_budget: pending.review.cart.over_budget });
     if (result.kind === "second" && result.preview) return showReview(result.preview);
-    if (result.order) return showOrder(result.order);
+    if (result.order) {
+      state.orderBudget = undefined;
+      return showOrder(result.order);
+    }
     throw new Error("Incomplete order response");
   }
   if (/^(no|no thanks|stop|never mind|nevermind|cancel|don’t order|don't order)$/.test(text)) {
@@ -161,7 +177,7 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
     const index = ["first", "second", "third"].indexOf(selected[1]!);
     const pick = choices[index >= 0 ? index : (Number(selected[1]) || 1) - 1];
     if (!pick || (["that", "it"].includes(selected[1]!) && choices.length > 1)) return say("Which dish would you like to add?");
-    return edit({ dish_id: pick.id, quantity: pick.quantity });
+    return edit({ dish_id: pick.id, quantity: pick.quantity }, choiceBudget);
   }
   const { plan: p, engine } = await parse(turn.message, catalogue, signal);
   emit({ type: "engine", engine });
@@ -208,7 +224,8 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
     && !p.query && !p.cuisine && state.previous) {
     const old = state.previous;
     p.query = old.query; p.cuisine = old.cuisine;
-    p.budget ??= old.budget; p.minutes ??= old.minutes;
+    if (p.budget === undefined) { p.budget = old.budget; p.exclusiveBudget = old.exclusiveBudget; }
+    p.minutes ??= old.minutes;
     if (p.maxSpice === undefined) p.minSpice ??= old.minSpice;
   }
   if (!p.query && !p.cuisine && p.minSpice === undefined && p.maxSpice === undefined &&
@@ -239,14 +256,18 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
     return say("Nothing fits all those preferences in " + saved.city + ". " +
       (p.minutes ? "Would a longer delivery time work?" : p.budget !== undefined ? "Would a different budget work?" : "Could I try another dish?"));
   }
+  const requestedBudget = p.budget === undefined ? undefined : {
+    amount: p.budget + (p.exclusiveBudget ? 1 : 0), exclusive: !!p.exclusiveBudget,
+  };
   if (p.action === "order") {
     const existing = user.cart[0];
     const kitchen = existing ? catalogue.byDishId.get(existing.dishId)?.restaurant_id : undefined;
     const pick = picks.find(d => !kitchen || kitchen === d.kitchen);
     if (!pick) return say("Those dishes are from a different kitchen. Would you like to keep your current bag?");
     say("I found " + pick.name + " at " + pick.restaurant + ". ");
-    return edit({ dish_id: pick.id, quantity });
+    return edit({ dish_id: pick.id, quantity }, requestedBudget);
   }
+  state.choiceBudget = requestedBudget;
   say(state.choices.length === 1 ? "Here’s a match for you. Shall I add it?" : "Here are a few matches. Which one would you like?");
   emit({ type: "choices", choices: state.choices });
 }

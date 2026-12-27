@@ -41,28 +41,15 @@
 .swap-option:hover { color: #b3360c; }
 .swap-option small { display: block; margin-top: 4px; font-weight: 450; color: #675749; }
 .swap-option strong { margin-left: auto; }
-@media (max-width: 1220px) {
-  .account span { display: none; }
-}
 @media (max-width: 540px) {
-  .actions { gap: 11px; }
-  .account { min-height: 40px; min-width: 22px; }
-  .account { justify-content: center; }
   .sheet .primary { padding: 15px 16px; }
   .line-actions { gap: 12px; }
   .stepper { gap: 8px; }
 }
 @media (max-width: 410px) {
-  .brand { font-size: 19px; }
-  .actions { gap: 8px; }
-  .city { font-size: .8rem; }
   .pair { gap: 9px; }
   .account-form input, .account-form select { padding-inline: 8px; }
 }
-@media (max-width: 379px) {
-  .brand em { display: none; }
-}
 @media (max-width: 355px) {
-  .city svg:last-child { display: none; }
   .line-actions { display: grid; gap: 0; }
 }

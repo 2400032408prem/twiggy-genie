@@ -35,14 +35,6 @@
 .delivery-steps [aria-current] span { background: #cf3c0e; color: white; border-color: #cf3c0e; }
 .cancel-area { padding-bottom: 14px; border-bottom: 1px solid #dfd3c4; }
 .sheet { overflow-wrap: anywhere; }
-@media (min-width: 961px) {
-  header:has(nav button:nth-child(4)) nav { position: static; transform: none; gap: clamp(15px,2vw,32px); }
-}
-@media (max-width: 1020px) {
-  header:has(nav button:nth-child(4)) nav { display: none; }
-  header:has(nav button:nth-child(4)) .mobile-saved { display: grid; place-items: center; }
-}
-
 .route-map { position: relative; border-radius: 15px; overflow: hidden; margin: 14px 0; border: 1px solid #ede7e1; }
 .route-map > svg { display: block; width: 100%; }
 .route-map > span { position: absolute; bottom: 6px; right: 7px; border-radius: 12px; padding: 3px 7px; background: #fffffff0; color: #61584d; font-size: .66rem; font-weight: 600; }

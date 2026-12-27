@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Heart, MapPin, ReceiptText, Search, ShoppingBag, UserRound, X } from "lucide-react";
-import { cities, fetchMeals, type Meal } from "./catalogue";
-import { DishPhoto, FoodMark, Hero, Stats } from "./Hero";
+import { Check, ChevronDown, Compass, Heart, MapPin, ReceiptText, Search, ShoppingBag, UserRound, X } from "lucide-react";
+import { cities, featuredMeal, fetchMeals, type Meal } from "./catalogue";
+import { DishPhoto, FoodMark, Hero, Illustration, Stats } from "./Hero";
 import { Menu } from "./Menu";
 import { AccountForm } from "./AccountForm";
 import { Bag } from "./Bag";
@@ -45,7 +45,9 @@ export function App() {
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [resume, setResume] = useState<string | null>(null);
+  const [question, setQuestion] = useState("");
   function refresh() {
+    setQuestion("");
     setResume(null);
     setSession(undefined);
     setOffline(false);
@@ -65,13 +67,16 @@ export function App() {
   }, [attempt]);
   // Recreate all local UI state at account and preference boundaries, never on a quantity edit.
   return <Storefront key={JSON.stringify([session?.id, session?.profile])} session={session ?? null}
-    connecting={session === undefined} offline={offline} resume={resume} refresh={refresh} update={(next, dish) => {
+    connecting={session === undefined} offline={offline} question={question} setQuestion={setQuestion} resume={resume} refresh={refresh} update={(next, dish) => {
+      if (dish !== "genie") setQuestion("");
       setResume(dish);
       setSession(next);
     }} />;
 }
 
 type StoreProps = {
+  question: string;
+  setQuestion: (value: string) => void;
   connecting: boolean;
   offline: boolean;
   session: Session | null;
@@ -80,11 +85,11 @@ type StoreProps = {
   refresh: () => void;
 };
 
-function Storefront({ session, update, resume, refresh, connecting, offline }: StoreProps) {
+function Storefront({ session, update, resume, refresh, connecting, offline, question, setQuestion }: StoreProps) {
   const [guestCity, setCity] = useLocal("twiggy.city", cities[0]!);
   const city = session?.profile.city ?? guestCity;
   const [saved, setSaved] = useLocal<string[]>(session ? "twiggy.saved." + session.id : "twiggy.saved", []);
-  const [page, show] = useState<Page>(resume === "bag" || resume === "genie" ? resume : null);
+  const [page, show] = useState<Page>(resume === "bag" || resume === "genie" || resume === "orders" ? resume : null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Preview>();
   const [tracking, setTracking] = useState<TrackedOrder>();
@@ -99,12 +104,27 @@ function Storefront({ session, update, resume, refresh, connecting, offline }: S
   const menu = useRef<HTMLElement>(null);
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
+  const [searching, setSearching] = useState(false);
+  const [menuVersion, setMenuVersion] = useState(0);
+  function startSearch() {
+    setSearching(true);
+    window.requestAnimationFrame(() => search.current?.focus());
+  }
+  function closeSearch() {
+    setSearching(false);
+    setQuery("");
+  }
+  function home() {
+    closeSearch();
+    setMenuVersion(n => n + 1);
+    window.scrollTo({ top: 0 });
+  }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]")) return;
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       event.preventDefault();
-      search.current?.focus();
+      startSearch();
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
@@ -122,7 +142,7 @@ function Storefront({ session, update, resume, refresh, connecting, offline }: S
         setMeals(items);
         const id = returnTo.current;
         returnTo.current = null;
-        if (id && id !== "bag" && id !== "genie") {
+        if (id && id !== "bag" && id !== "genie" && id !== "orders") {
           const selected = items.find(m => m.id === id);
           show(selected ?? "bag");
           if (!selected) setFailure("This dish is unavailable for your city or preferences. Choose another from the menu.");
@@ -157,10 +177,12 @@ function Storefront({ session, update, resume, refresh, connecting, offline }: S
 
   const favourites = meals.filter(m => saved.includes(m.id));
   const count = session?.cart.count ?? 0;
+  const bagLabel = `Bag, ${count} ${count === 1 ? "item" : "items"}`;
   const toggle = (id: string) => setSaved(old => old.includes(id) ? old.filter(v => v !== id) : [...old, id]);
   function setPage(next: Page) {
     if (busy) return;
     setFailure("");
+    if (next !== "genie" && next !== "account" && next !== "signup") setQuestion("");
     if (next !== "account" && next !== "signup") pending.current = null;
     show(next);
   }
@@ -227,6 +249,11 @@ function Storefront({ session, update, resume, refresh, connecting, offline }: S
     }
     setPage(null);
   }
+  function ask(prompt = "") {
+    if (busy) return;
+    setQuestion(prompt);
+    setPage("genie");
+  }
   function demo() {
     void edit({ path: "/auth/demo", method: "POST", body: { city } });
   }
@@ -247,41 +274,57 @@ function Storefront({ session, update, resume, refresh, connecting, offline }: S
   return <>
     <header className="topbar">
       <div className="top-inner">
-        <button className="brand" aria-label="Twiggy Genie" onClick={() => { setQuery(""); window.scrollTo({ top: 0 }); }}>
-          <img src="/genie.svg" alt="" />Twiggy <em>Genie</em>
+        <button className="brand" aria-label="Twiggy Genie" onClick={home}>
+          <img src="/genie.svg" alt="" />Twiggy<em>Genie</em>
         </button>
-        <button className="city" onClick={() => setPage(session ? "account" : "city")}><MapPin />{city}<ChevronDown /></button>
-        <label className="search"><Search size={20} />
-          <input ref={search} aria-label="Search menu" type="search" value={query} placeholder="Search for food or restaurants"
-            onChange={e => { setQuery(e.target.value); if (!atMenu) browse(); }}
-            onKeyDown={event => { if (event.key === "Enter") { browse(); search.current?.blur(); } }} />
-          {!query && <kbd>/</kbd>}
-        </label>
+        <button className="city" onClick={() => setPage(session ? "account" : "city")}>
+          <MapPin /><span><small>Deliver to</small><strong>{city}<ChevronDown /></strong></span>
+        </button>
         <nav className="actions" aria-label="Main">
-          <button className="nav-icon" aria-label="Saved dishes" title="Saved dishes" onClick={() => setPage("saved")}>
-            <Heart fill={favourites.length ? "#ff572b" : "none"} /></button>
-          {session && <button className="nav-icon" aria-label="My orders" title="My orders" onClick={() => setPage("orders")}><ReceiptText /></button>}
+          <button className="nav-icon" aria-expanded={searching} aria-label="Search menu" onClick={searching ? closeSearch : startSearch}>
+            <Search /><span>Search</span></button>
+          <button className="nav-icon desktop" aria-label="Saved dishes" onClick={() => setPage("saved")}>
+            <Heart className={favourites.length ? "liked" : ""} /><span>Saved</span></button>
+          <button className="nav-icon desktop" aria-label="My orders" onClick={() => setPage("orders")}>
+            <ReceiptText /><span>Orders</span></button>
           <button className="account" aria-label={session ? "Your profile" : "Sign in"} onClick={() => setPage("account")}>
             <UserRound /><span>{session ? (session.email ? "Profile" : "Guest") : "Sign in"}</span>
           </button>
-          <button className="bag" aria-label={`Bag, ${count} items`} onClick={() => setPage("bag")}>
-            <ShoppingBag /> <span>Bag</span><b>{count}</b>
+          <button className="bag desktop" aria-label={bagLabel} onClick={() => setPage("bag")}>
+            <ShoppingBag />Bag <b>{count}</b>
           </button>
         </nav>
       </div>
+      {searching && <div className="search-tray"><div className="search">
+        <Search size={20} />
+        <input ref={search} aria-label="Search menu" type="search" value={query} placeholder="Search dishes, restaurants or cuisines"
+          onChange={e => { setQuery(e.target.value); if (!atMenu) browse(); }}
+          onKeyDown={e => {
+            if (e.key === "Enter") { browse(); search.current?.blur(); }
+            if (e.key === "Escape") { e.preventDefault(); closeSearch(); }
+          }} />
+        <button aria-label="Close search" onClick={closeSearch}><X size={19} /></button>
+      </div></div>}
     </header>
+    <nav className="mobile-nav" aria-label="Mobile menu">
+      <button onClick={home}><Compass />Explore</button>
+      <button onClick={() => setPage("saved")}><Heart className={favourites.length ? "liked" : ""} />Saved</button>
+      <button onClick={() => ask()} className="mobile-genie"><img src="/genie.svg" alt="" />Ask Genie</button>
+      <button onClick={() => setPage("orders")}><ReceiptText />Orders</button>
+      <button aria-label={bagLabel} onClick={() => setPage("bag")}><ShoppingBag />Bag{count > 0 && <b>{count}</b>}</button>
+    </nav>
     <main className="shop">
       {offline && <div className="offline" role="status">You can browse while ordering reconnects.
         <button className="link" onClick={refresh}>Reconnect</button></div>}
-      <Hero city={city} browse={browse} ask={() => setPage("genie")} />
+      <Hero ask={ask} featured={featuredMeal(meals)} open={setPage} />
       <section id="menu" ref={menu}>
-        <Menu key={city} query={query} resetQuery={() => setQuery("")} add={add} busy={busy} meals={meals} city={city} saved={saved} toggle={toggle} open={setPage}
+        <Menu key={city + menuVersion} query={query} resetQuery={() => setQuery("")} add={add} busy={busy} meals={meals} city={city} saved={saved} toggle={toggle} open={setPage}
           error={error} loading={loading} profile={session?.profile} retry={() => setReload(n => n + 1)} />
       </section>
-      <footer>Twiggy Genie · Simulated delivery · No payment or real orders</footer>
+      <footer><span><img src="/genie.svg" alt="" />Twiggy Genie</span>Simulated delivery · No payment or real orders<button onClick={home}>Back to top ↑</button></footer>
     </main>
-    {atMenu && <button className="genie-float" onClick={() => setPage("genie")}><img src="/genie.svg" alt="" />Ask Genie</button>}
-    <Genie demo={() => { pending.current = "genie"; demo(); }} connecting={connecting} failure={failure} open={page === "genie"} city={city} session={session} close={() => setPage(null)}
+    {atMenu && <button className="genie-float" onClick={() => ask()}><img src="/genie.svg" alt="" />Ask Genie</button>}
+    <Genie meals={meals} question={question} consume={() => setQuestion("")} demo={() => { pending.current = "genie"; demo(); }} connecting={connecting} failure={failure} open={page === "genie"} city={city} session={session} close={() => setPage(null)}
       login={() => { pending.current = "genie"; setPage("account"); }} orders={() => setPage("orders")}
       update={next => update(next, null)} refresh={refresh} busy={busy} setBusy={setBusy} />
     {(page === "account" || page === "signup") && <Modal title={session ? "Your profile" : page === "signup" ? "Join Twiggy" : "Welcome back"} close={() => setPage(null)}>
@@ -300,9 +343,9 @@ function Storefront({ session, update, resume, refresh, connecting, offline }: S
         <MapPin size={18} />{c}{c === city && <Check size={20} />}</button>)}
     </Modal>}
     {page === "saved" && <Modal title="Saved dishes" close={() => setPage(null)}>
-      {favourites.length === 0 && <p>Tap a heart in the menu to save a dish in {city}.</p>}
+      {favourites.length === 0 && <div className="empty"><Illustration cell={15} /><h3>Keep your favourites here</h3><p>Tap a heart on any dish in {city} to save it.</p></div>}
       {favourites.map(m => <div key={m.id} className="line">
-        <button onClick={() => setPage(m)}>{m.name}<small>{m.place.name} · ₹{m.price}</small></button>
+        <span className="saved-thumb"><DishPhoto name={m.name} /></span><button className="saved-name" onClick={() => setPage(m)}>{m.name}<small>{m.place.name} · ₹{m.price}</small></button>
         <button aria-label={`Unsave ${m.name}`} onClick={() => toggle(m.id)}><Heart fill="currentColor" /></button>
       </div>)}
       <button className="primary" onClick={browse}><Search size={18} />Browse menu</button>
@@ -334,12 +377,18 @@ function Storefront({ session, update, resume, refresh, connecting, offline }: S
       {warning}
       {session ? <Bag session={session} meals={meals} busy={busy} browse={browse} edit={edit} clearError={() => setFailure("")}
         checkout={() => void checkout()} history={() => setPage("orders")} />
-        : <><p>Continue as a guest or sign in to access your bag across devices.</p>
+        : <><div className="empty"><Illustration cell={13} /><h3>Ready for your first pick?</h3><p>Browse the menu or sign in to see your saved bag.</p></div>
+          <button className="link" onClick={browse}>Explore menu</button>
           <button className="primary" onClick={() => { pending.current = "bag"; setPage("account"); }}>Continue</button></>}
     </Modal>}
     {page === "review" && preview && <Modal key={preview.confirmationId}
       title={preview.stage === "second" ? "Confirm once more" : "Review order"} close={() => setPage("bag")}>
       <Review preview={preview} busy={busy} back={() => setPage("bag")} confirm={checkout} />
+    </Modal>}
+    {page === "orders" && !session && <Modal title="My orders" close={() => setPage(null)}>
+      <div className="empty"><Illustration cell={14} /><h3>Follow your delivery</h3>
+        <p>Sign in to track an order or revisit a previous meal.</p></div>
+      <button className="primary" onClick={() => { pending.current = "orders"; setPage("account"); }}>Sign in</button>
     </Modal>}
     {page === "orders" && session && <Modal title="My orders" close={() => setPage(null)}>
       <OrderHistory session={session} browse={browse} refresh={refresh} open={order => {
