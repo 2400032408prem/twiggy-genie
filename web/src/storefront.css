@@ -242,10 +242,12 @@ dialog.genie-window { background: var(--paper); }
   .grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .categories button { flex-basis: 88px; font-size: .82rem; }
 }
-@media(max-width: 940px) {
+@media(max-width: 1000px) {
   .top-inner { height: 72px; }
   .actions .nav-icon span,.account span { display: none; }
   .actions { gap: 24px; }
+}
+@media(max-width: 940px) {
   .hero { margin-top: 19px; min-height: 268px; }
   .hero-text { width: 59%; padding-block: 28px; }
   .hero-image img { right: -15.5%; width: 100%; }
@@ -268,6 +270,11 @@ dialog.genie-window { background: var(--paper); }
   .menu-title { flex-wrap: wrap; }
 }
 @media(max-width: 810px) {
+  .top-inner { gap: 14px; }
+  .brand { font-size: 22px; }
+  .city { padding-left: 12px; gap: 6px; }
+  .actions { gap: 18px; }
+  .actions .bag { padding-inline: 12px; gap: 6px; }
   .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .menu-title { width: 100%; justify-content: space-between; }
   .menu-head { gap: 12px; }
