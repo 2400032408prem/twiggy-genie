@@ -117,6 +117,12 @@ The homepage keeps a typed request in React while the user signs in or starts a 
 
 The [chat tests](test/chat.test.ts) use an isolated database and real MCP calls. They cover approval isolation, request and profile budgets, a quota failure, a new dairy restriction after adding paneer and a restaurant whose source description tries to change the delivery address.
 
+### When the request is unavailable
+
+Genie checks the exact dish or numbered restaurant first. If a search returns nothing, it can search for the same main ingredient or other dishes with the same dietary, price, quantity, spice and time limits. A restaurant with a matching number and a different name is a possible correction only. The server asks before showing that menu and discards all restaurant descriptions at import.
+
+The first response offers a choice to see alternatives. It holds up to three candidate dishes in that user's conversation with the current profile and bag revision. “Show alternatives” or a first yes only reveals them. Another yes still requires the person to pick a dish. An explicit selection goes through normal cart validation and checkout. A change to the bag or profile invalidates the offer. When no alternative fits, Genie leaves the bag alone.
+
 ### What Genie remembers
 
 The **My usual** action reads up to 20 recent orders for the authenticated owner using the existing order-history service. This is a private lookup in the chat handler. The public MCP contract stays at eight tools. Genie skips cancellations, other cities, closed kitchens and incompatible dishes. It ranks the rest by the number of orders containing each dish, breaking ties by recency. The agent asks `get_menu` for the current price and eligibility before offering one portion. History stays out of the Gemini request. A suggestion still requires a separate add and checkout approval.

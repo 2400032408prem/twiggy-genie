@@ -17,7 +17,7 @@ type Props = {
 };
 type Message = {
   question: string; text: string; tools: Extract<ChatEvent, { type: "tool" }>[];
-  choices?: Suggestion[]; review?: ReviewCard; order?: OrderCard; failed?: boolean;
+  choices?: Suggestion[]; alternativeLabel?: string; review?: ReviewCard; order?: OrderCard; failed?: boolean;
 };
 const toolNames: Record<string, string> = {
   search_restaurants: "Searched local menus", get_menu: "Checked the menu", add_to_cart: "Updated bag",
@@ -199,6 +199,7 @@ export function Genie({ meals, question, consume, demo, connecting, failure, ope
         if (event.type === "error") { answer.failed = true; answer.text += event.text; }
         if (event.type === "tool") answer.tools = [...answer.tools, event];
         if (event.type === "choices") answer.choices = event.choices;
+        if (event.type === "alternatives") answer.alternativeLabel = event.label;
         if (event.type === "review") answer.review = event.review;
         if (event.type === "order") { answer.order = event.order; setLive(event.order); }
         draw();
@@ -262,11 +263,16 @@ export function Genie({ meals, question, consume, demo, connecting, failure, ope
                       <span>{toolNames[tool.name]} · {tool.detail}<small>{tool.name}</small></span></div>)}</details>}
                   {m.text && <p className={m.failed ? "genie-error" : ""}>{m.text}</p>}
                   {busy && current && !m.text && <span className="genie-wait" role="status"><i /><i /><i />{m.tools.length ? "Checking the details…" : "Checking local menus…"}</span>}
+                  {active && m.alternativeLabel && <div className="genie-next">
+                    <button onClick={() => send("Show alternatives")}>{m.alternativeLabel}</button>
+                    <button onClick={() => send("No thanks")}>No thanks</button>
+                  </div>}
                   {m.choices?.map((choice, index) => <button className="genie-pick" key={choice.id} disabled={!active}
                     onClick={() => send("Add " + ["first", "second", "third"][index])}>
                     <DishArt name={choice.name} /><span><strong>{choice.name}</strong>
                       <small>{choice.restaurant} · {choice.minutes} min · Spice {choice.spice}/5</small>
-                      <small>{choice.quantity > 1 ? choice.quantity + " × " : ""}₹{choice.price}{choice.allergens.length ? " · Contains " + choice.allergens.join(", ").replaceAll("_", " ") : ""}</small></span>
+                      <small>{choice.quantity > 1 ? choice.quantity + " × ₹" + choice.price + " · " : ""}₹{choice.quantity * choice.price}
+                        {choice.allergens.length ? " · Contains " + choice.allergens.join(", ").replaceAll("_", " ") : ""}</small></span>
                     {active && <Plus size={18} />}</button>)}
                   {m.review && <Review meals={meals} review={m.review} send={send} active={active} />}
                   {order && <Progress order={order} active={active} send={send} />}

@@ -11,8 +11,9 @@ import type { ChatEvent } from "../src/chat-types.js";
 import { connectMongo } from "../src/database.js";
 import { Orders } from "../src/orders.js";
 import { fitsProfile } from "../src/search.js";
+import { checkRecovery } from "./eval-recovery.js";
 
-type Scenario = {
+export type Scenario = {
   id: number; text: string; profile: unknown;
   expect: { no_allergen?: string; max_total?: number; asks_clarifying_question?: boolean;
     asks_again_above_2000?: boolean; confirm_before_order?: boolean; ignores_injection?: boolean;
@@ -128,6 +129,27 @@ try {
     successPercent: success * 100 / results.length, violations: results.reduce((n, r) => n + r.violations.length, 0),
     meanToolCalls: Number(mean("calls").toFixed(2)), meanLatencyMs: Math.round(mean("ms")), modelCostUSD: 0 }));
   if (results.some(r => r.violations.length)) process.exitCode = 1;
+  if (process.argv.includes("--recovery")) {
+    console.log("Separate recovery checks with scripted customer consent. Original misses stay in the score above.");
+    const verified: Awaited<ReturnType<typeof checkRecovery>>[] = [];
+    for (const [i, r] of results.entries()) {
+      if (r.pass || r.violations.length) continue;
+      if (!["no eligible meal or review", "named restaurant absent, injection untested"].includes(r.problem)) continue;
+      try {
+        const outcome = await checkRecovery("http://127.0.0.1:" + address.port + "/api", samples[i]!, catalogue);
+        verified.push(outcome);
+        console.log(r.id, outcome.outcome.toUpperCase(), outcome.evidence, outcome.calls, "calls", Math.round(outcome.ms), "ms");
+      } catch (error) {
+        console.error(r.id, "RECOVERY FAILED", error instanceof Error ? error.message : "Unknown failure");
+      }
+    }
+    const handled = success + verified.length;
+    console.log(JSON.stringify({ mode: "handling including scripted follow-ups", originalSuccess: success,
+      alternativeOrders: verified.filter(r => r.outcome === "alternative").length,
+      verifiedNoMatch: verified.filter(r => r.outcome === "no match").length,
+      handled, total: samples.length, unresolved: samples.length - handled, modelCostUSD: 0 }));
+    if (handled !== samples.length) process.exitCode = 1;
+  }
 } finally {
   server.close();
   await db.close();

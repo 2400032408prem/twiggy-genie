@@ -23,6 +23,7 @@
     "demo:order": "tsx scripts/demo-order.ts",
     "demo:mcp": "tsx scripts/demo-mcp.ts",
     "eval:genie": "tsx scripts/eval-genie.ts",
+    "eval:recovery": "tsx scripts/eval-genie.ts --recovery",
     "test": "tsx --test --test-concurrency=1 test/*.test.ts",
     "check": "tsc -p tsconfig.check.json && tsc -p web/tsconfig.json && npm test"
   },

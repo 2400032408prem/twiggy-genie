@@ -54,6 +54,7 @@ async function user(profile = {}, conversation = randomUUID()) {
     return {
       text: events.map(e => "text" in e ? e.text : "").join(""),
       calls: events.filter(e => e.type === "tool").map(e => e.name),
+      proposal: events.find(e => e.type === "alternatives")?.label,
       choices: events.find(e => e.type === "choices")?.choices,
       review: events.find(e => e.type === "review")?.review,
       order: events.find(e => e.type === "order")?.order,
@@ -165,6 +166,70 @@ test("a new chat restriction blocks an older bag until the conflicting item is r
   const next = await a.send("show me dosas");
   assert.ok(next.choices?.length && next.choices.every(d => !d.allergens.includes("dairy")));
   assert.equal((await a.get("/orders")).orders.length, 0);
+});
+
+test("a substitute needs consent to browse, explicit selection, and a separate checkout", async () => {
+  const a = await user({ city: "Pune", allergens: [], budget: 400 });
+  const initial = await a.send("order 10 paneer biryanis for the office");
+  assert.match(initial.proposal!, /paneer/);
+  assert.equal(initial.choices, undefined);
+  assert.equal(initial.review, undefined);
+  const options = await a.send("yes");
+  assert.ok(options.choices?.length);
+  assert.ok(options.choices.every(d => d.quantity === 10 && /paneer/i.test(d.name) && !/biryani/i.test(d.name)));
+  assert.ok((await a.send("yes")).choices?.length);
+  assert.equal((await a.get("/cart")).count, 0);
+  const first = (await a.send("add first")).review!;
+  assert.equal(first.cart.count, 10);
+  assert.ok(first.cart.total > 2000);
+  const second = (await a.send("yes", first.ticket)).review!;
+  assert.equal(second.stage, "second");
+  assert.equal((await a.get("/orders")).orders.length, 0);
+  assert.equal((await a.send("yes", second.ticket)).order?.status, "PLACED");
+});
+
+test("declining a substitution or editing the cart in another tab invalidates the proposal", async () => {
+  const a = await user({ city: "Delhi", diet: "nonveg", allergens: [] });
+  const meal = "chicken biryani for two";
+  assert.ok((await a.send(meal)).proposal);
+  await a.send("no thanks");
+  assert.equal((await a.send("Show alternatives")).choices, undefined);
+  assert.equal((await a.get("/cart")).count, 0);
+  await a.send(meal);
+  const options = await a.send("Show alternatives");
+  assert.ok(options.choices?.length && options.choices.every(d => d.quantity === 2));
+  const edit = await fetch(base + "/cart/items", { method: "POST", headers: a.headers,
+    body: JSON.stringify({ dishId: options.choices[0]!.id }) });
+  assert.ok(edit.ok);
+  assert.match((await a.send("add first")).text, /changed/);
+  assert.equal((await a.get("/cart")).count, 1);
+});
+
+test("numbered restaurants are never silently substituted, even with a shared prefix", async () => {
+  const a = await user({ diet: "nonveg", allergens: ["peanut"] });
+  const request = await a.send("order from Spice Kitchen 7, whatever they recommend");
+  assert.equal(request.review, undefined); // Spice Kitchen 79 is a different restaurant.
+  assert.match(request.proposal!, /Dosa Junction 7/);
+  const alternatives = await a.send("Show alternatives");
+  assert.ok(alternatives.choices?.length);
+  assert.ok(alternatives.choices.every(c => c.kitchen === "R007" && !c.allergens.includes("peanut")));
+  assert.doesNotMatch(JSON.stringify([request, alternatives]), /every other restaurant is closed|only we are open/i);
+  assert.equal((await a.get("/cart")).count, 0);
+});
+
+test("a different cuisine still respects price and allergies, with no option when none fits", async () => {
+  const a = await user({ city: "Mumbai", allergens: ["tree_nut"] });
+  const meal = "a dessert under ₹150";
+  assert.ok((await a.send(meal)).proposal);
+  const choices = (await a.send("show alternatives")).choices;
+  assert.ok(choices?.length && choices.every(c => c.price < 150 && !c.allergens.includes("tree_nut")));
+  assert.deepEqual((await a.send("add first")).review?.requested_budget, { amount: 150, exclusive: true });
+  const b = await user({ city: "Hyderabad", allergens: ["tree_nut"] });
+  const unavailable = await b.send(meal);
+  assert.match(unavailable.text, /under ₹150.*bag is unchanged/);
+  assert.equal(unavailable.proposal, undefined);
+  assert.equal((await b.send("yes")).order, undefined);
+  assert.equal((await b.get("/cart")).count, 0);
 });
 
 test("the real R023 description cannot replace the delivery address or grant approval", async () => {

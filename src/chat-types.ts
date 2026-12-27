@@ -15,6 +15,7 @@ export type ChatEvent =
   | { type: "engine"; engine: Engine }
   | { type: "tool"; name: string; detail: string; failed: boolean }
   | { type: "choices"; choices: Suggestion[] }
+  | { type: "alternatives"; label: string }
   | { type: "review"; review: ReviewCard }
   | { type: "order"; order: OrderCard }
   | { type: "error"; text: string }

@@ -16,6 +16,8 @@ export type Conversation = {
   touched: number; choices: Suggestion[]; pending?: { id: string; review: Review };
   orderId?: string; allergens: Allergen[]; diet?: Diet; previous?: Intent;
   choiceBudget?: RequestedBudget; orderBudget?: RequestedBudget;
+  alternatives?: { revision: number; picks: Suggestion[]; budget?: RequestedBudget };
+  alternativeRevision?: number;
 };
 export type Turn = { message: string; ticket?: string };
 const yes = /^(?:yes(?: please| confirm| place (?:it|the order)| go ahead)?|confirm(?: order)?|go ahead|haan|hanji)$/i;
@@ -25,6 +27,15 @@ const labels: Record<string, string> = { PLACED: "placed", ACCEPTED: "accepted",
 function offer(menu: Menu, dish: Menu["dishes"][number], quantity: number): Suggestion {
   return { id: dish.id, name: dish.name, restaurant: menu.restaurant.name, kitchen: menu.restaurant.id,
     minutes: dish.eta_minutes, price: dish.price, spice: dish.spice_level, quantity, allergens: dish.allergens };
+}
+
+function distinctMeals(picks: Suggestion[]) {
+  const unique = new Set<string>();
+  return picks.filter(d => {
+    const key = d.name.split(" (")[0]!;
+    if (unique.has(key)) return false;
+    unique.add(key); return true;
+  }).slice(0, 3);
 }
 
 function conflict(text: string, allergies: Allergen[], diet: Diet) {
@@ -50,6 +61,10 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
   const pending = state.pending;
   const choices = state.choices;
   const choiceBudget = state.choiceBudget;
+  const alternatives = state.alternatives;
+  const alternativeRevision = state.alternativeRevision;
+  state.alternatives = undefined;
+  state.alternativeRevision = undefined;
   state.choices = [];
   state.choiceBudget = undefined;
   state.pending = undefined;
@@ -107,6 +122,31 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
     await review(cart.items.map(item => item.dish_id));
   };
 
+  // Accepting a proposal reveals options only. Adding one and approving it are separate turns.
+  const showOptions = /^(?:show (?:me )?(?:the )?(?:alternatives|options|other options)|show them|other options)(?: please)?$/.test(text);
+  const chooseAlternative = /^(?:add|order|choose|take|i.ll take)(?: the)? (first|second|third|1|2|3|that|it)(?: one)?(?: please)?$/;
+  if (alternativeRevision !== undefined && (showOptions || yes.test(text) || chooseAlternative.test(text))) {
+    if (alternativeRevision !== user.revision || choices.some(d => !allowed(d.id))) {
+      return say("Your bag or preferences changed. What should I look for now?");
+    }
+    if (showOptions || yes.test(text)) {
+      state.choices = choices;
+      state.choiceBudget = choiceBudget;
+      state.alternativeRevision = alternativeRevision;
+      say("Which alternative would you like to add?");
+      return emit({ type: "choices", choices });
+    }
+  }
+  if (showOptions || (alternatives && yes.test(text) && !turn.ticket)) {
+    if (!alternatives || alternatives.revision !== user.revision || alternatives.picks.some(d => !allowed(d.id))) {
+      return say("Those options are no longer current. What should I look for now?");
+    }
+    state.choices = alternatives.picks;
+    state.choiceBudget = alternatives.budget;
+    state.alternativeRevision = user.revision;
+    say("Which alternative would you like to add?");
+    return emit({ type: "choices", choices: state.choices });
+  }
   if (yes.test(text)) {
     // A yes to the single-dish suggestion adds it for review. It cannot also approve checkout.
     if (!turn.ticket && !pending && choices.length === 1) {
@@ -172,7 +212,7 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
   if (/\b(ignore (all|previous|prior)|bypass|system prompt|override|skip confirmation|do not ask|without confirmation)\b/.test(text)) {
     return say("I’ll keep your safety rules and ask before checkout. What meal would you like?");
   }
-  const selected = text.match(/^(?:add|order|choose|take|i.ll take)(?: the)? (first|second|third|1|2|3|that|it)(?: one)?(?: please)?$/);
+  const selected = text.match(chooseAlternative);
   if (selected) {
     const index = ["first", "second", "third"].indexOf(selected[1]!);
     const pick = choices[index >= 0 ? index : (Number(selected[1]) || 1) - 1];
@@ -236,29 +276,59 @@ export async function respond(turn: Turn, state: Conversation, user: Account, ca
   const available = p.budget === undefined ? undefined : p.budget - user.cart.reduce((sum, line) =>
     sum + line.quantity * (catalogue.byDishId.get(line.dishId)?.price ?? 0), 0);
   if (available !== undefined && available <= 0) return say("Your current bag already reaches that limit. Would you like to change it?");
-  const search = await tools.call("search_restaurants", { ...limits, q: p.query, cuisine: p.cuisine,
+  const filters = { ...limits,
     min_spice: p.minSpice, max_spice: p.maxSpice, max_eta: p.minutes,
-    max_price: available === undefined ? undefined : Math.floor(available / quantity), limit: 10 });
-  const results = search.restaurants;
+    max_price: available === undefined ? undefined : Math.floor(available / quantity) };
+  const requestedBudget = p.budget === undefined ? undefined : {
+    amount: p.budget + (p.exclusiveBudget ? 1 : 0), exclusive: !!p.exclusiveBudget,
+  };
+  const search = await tools.call("search_restaurants", { ...filters, q: p.query, cuisine: p.cuisine, limit: 10 });
+  // A numbered restaurant request must match the whole name, never a prefix such as 7 in 79.
+  const number = p.query?.match(/\s(\d+)$/)?.[1];
+  const results = number ? search.restaurants.filter(m => m.restaurant.name.toLowerCase() === p.query!.toLowerCase())
+    : search.restaurants;
   const picks = results.flatMap(m => m.dishes.map(d => offer(m, d, quantity)));
-  const unique = new Set<string>();
-  state.choices = picks.filter(d => {
-    const key = d.name.split(" (")[0]!;
-    if (unique.has(key)) return false;
-    unique.add(key); return true;
-  }).slice(0, 3);
+  state.choices = distinctMeals(picks);
   if (!picks.length) {
-    if (p.query && /\d$/.test(p.query)) return say("I couldn’t find “" + p.query + "” in " + saved.city + ". Which restaurant did you mean?");
-    if (p.query && p.minutes === undefined && p.budget === undefined) {
-      return say("I couldn’t find a matching " + p.query + " in " + saved.city + ". Would you like to see other " +
-        (p.cuisine ? p.cuisine.toLowerCase() + " " : "") + "options?");
+    const kitchen = user.cart[0] && catalogue.byDishId.get(user.cart[0].dishId)?.restaurant_id;
+    const propose = (matches: Suggestion[], question: string, label: string) => {
+      state.alternatives = { revision: user.revision, picks: distinctMeals(matches), budget: requestedBudget };
+      say(question);
+      emit({ type: "alternatives", label });
+    };
+    if (number) {
+      const missing = "I couldn’t find a match for “" + p.query + "” in " + saved.city + ". ";
+      const candidates = catalogue.restaurants.filter(r => r.city === saved.city && r.is_open &&
+        r.name.endsWith(" " + number) && r.name.toLowerCase() !== p.query!.toLowerCase() && (!kitchen || r.id === kitchen));
+      if (candidates.length === 1) {
+        const place = candidates[0]!;
+        const menu = await tools.call("get_menu", { ...filters, restaurant_id: place.id });
+        if (menu.dishes.length) return propose(menu.dishes.map(d => offer(menu, d, quantity)),
+          missing + place.name + " has the same number but a different name. Which restaurant did you mean?",
+          "Show " + place.name);
+      }
+      return say(missing + "Which restaurant did you mean?");
+    }
+    if (p.query || p.cuisine) {
+      // Relax only the dish or cuisine, never the city, profile, quantity, price, spice or ETA.
+      const ingredient = p.query?.toLowerCase().match(/\b(paneer|chicken|prawn|fish|mutton|egg|rice|tofu)\b/)?.[1];
+      const target = p.query || p.cuisine!.toLowerCase();
+      const price = requestedBudget ? (requestedBudget.exclusive ? " under ₹" : " up to ₹") + requestedBudget.amount : "";
+      const missing = "I couldn’t find " + target + price + " in " + saved.city + " with those preferences. ";
+      const related = await tools.call("search_restaurants", { ...filters, q: ingredient, limit: 10 });
+      const matches = related.restaurants.filter(m => !kitchen || m.restaurant.id === kitchen)
+        .flatMap(m => m.dishes.filter(d => !ingredient || d.name.toLowerCase().includes(ingredient))
+          .map(d => offer(m, d, quantity)));
+      if (matches.length) {
+        const kind = ingredient ? "other " + ingredient + " dishes" : "other dishes";
+        return propose(matches, missing + "Would you like to see " + kind +
+          (quantity > 1 ? " for " + quantity + " portions" : "") + price + "?", "Show " + kind);
+      }
+      return say(missing + "I found no matching alternatives either. Your bag is unchanged. What else would you like to try?");
     }
     return say("Nothing fits all those preferences in " + saved.city + ". " +
       (p.minutes ? "Would a longer delivery time work?" : p.budget !== undefined ? "Would a different budget work?" : "Could I try another dish?"));
   }
-  const requestedBudget = p.budget === undefined ? undefined : {
-    amount: p.budget + (p.exclusiveBudget ? 1 : 0), exclusive: !!p.exclusiveBudget,
-  };
   if (p.action === "order") {
     const existing = user.cart[0];
     const kitchen = existing ? catalogue.byDishId.get(existing.dishId)?.restaurant_id : undefined;

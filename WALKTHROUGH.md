@@ -34,6 +34,8 @@ With an empty bag, ask for chicken on the vegetarian profile. Then try “order 
 
 In Mumbai, “chicken biryani for two” produced one suggestion. A yes to adding the dish used to reach checkout without a receipt. The fix separates acceptance of a suggestion from approval of a specific receipt. The regression test checks that the first yes creates two portions and zero orders.
 
-Run `npm run eval:genie`. The [driver](scripts/eval-genie.ts) exercises the HTTP and MCP paths with the local parser. Explain the 34 successful tasks, the six missing catalogue matches and why the separate injection and high-value tests matter. The $0 model cost applies to this offline run. A future evaluation should measure real-model latency and quality separately.
+Run `npm run eval:recovery`. The [driver](scripts/eval-genie.ts) prints the original result first. The local parser and real MCP tools passed 34 of 40 supplied requests. Six lacked a catalogue match. The [follow-up checks](scripts/eval-recovery.ts) use fresh accounts, verify the gaps against the full menu and simulate a customer choosing an alternative. Five alternative orders and one verified empty bag account for all six. Explain both numbers separately. The $0 model cost applies to the offline run.
+
+For a live example, choose Pune and ask for ten paneer biryanis. Show that the bag is empty. Accept the offer to see other paneer dishes, choose one and review the total. If it exceeds ₹2,000, one yes still leaves you at a second review. Decline there. In Hyderabad, a vegetarian request for dessert under ₹150 with tree nuts excluded leaves the bag empty because no dish fits those filters.
 
 Chat choices, orders and bags survive worker changes in MongoDB. The request rate limits are local to each worker. A deployment at larger scale would need shared rate limiting. For real delivery, replace the simulator with a provider and add explicit payment authorization.

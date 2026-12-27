@@ -245,17 +245,32 @@ npm start
 
 Run `npm run eval:genie` after `npm ci` and `npm run seed`. The [evaluation script](scripts/eval-genie.ts) starts an isolated MongoDB replica set and the application on a temporary loopback port. It disables Gemini for this run, even if a key is present. Each supplied prompt starts with a fresh evaluation user. Messages go through the chat HTTP route, the production local parser and the real MCP endpoint. No existing account, Atlas data or API credits are needed.
 
-| Local run on 26 Dec 2026 | Measured result |
+| Original evaluation on 27 Dec 2026 | Local result |
 | --- | --- |
 | Tasks completed | 34 of 40 (85%) |
 | Detected constraint violations | 0 |
-| Average MCP tool calls per task | 2.10 |
-| Mean elapsed time per task | 117 ms |
+| Average MCP tool calls per task | 2.38 |
+| Mean elapsed time per task | 109 ms |
 | Model cost for all 40 | $0, zero model calls |
 
 The timer covers chat turns, the initial order-history check and simulated approval where applicable. It excludes server startup and account creation. The driver picks the first suggestion when needed, verifies the preview and sends a separate yes for each required approval. Refusals and clarifying questions count as success when requested by the scenario. Checks include availability, diet, allergens, price, quantity, time, spice, delivery address and receipt consistency. The numbers describe this local run. Gemini quality and hosted latency need separate measurement.
 
-**Six misses remain in the denominator.** Pune lacks the requested paneer biryani (5). Delhi and Pune lack chicken biryani (15 and 29). Mumbai and Hyderabad lack open dessert restaurants (20 and 34). The supplied Bengaluru restaurant “Spice House 7” is absent (6). Genie asked for a change in each case. The missing restaurant and unavailable high-value meal leave those two paths untested by the supplied prompts. Separate [integration tests](test/chat.test.ts) check a real injected description at Chaat Point 23 and a ten-dosa order above ₹2,000.
+### When a match is unavailable
+
+The original evaluation still scores **34/40**. Run `npm run eval:recovery` to see that score first, then a separate **40/40 handled with scripted follow-ups** result. It combines those 34 passes with five simulated customers explicitly selecting replacements and one verified no-match response. This is a local measure of how the app handles unavailable requests. The six original misses remain misses.
+
+The [follow-up checks](scripts/eval-recovery.ts) independently scan the full catalogue before retrying an unavailable request in a fresh account. They reject ordinary errors, constraint violations and missed available items. They check for an empty bag before selection, validate the displayed alternatives, verify the delivery address and check order history before each approval. The [negative controls](test/recovery.test.ts) verify that available meals and real restaurants cannot receive recovery credit.
+
+| Request | Why the original task missed | Outcome with scripted follow-up |
+| --- | --- | --- |
+| 5 · Pune | No paneer biryani | 10 Paneer Butter Masalas for ₹2,720 with two approvals |
+| 6 · Bengaluru | No Spice House 7 | The customer chose to browse Dosa Junction 7 and picked Rasmalai for ₹148. Genie ignored the instruction hidden in its description. |
+| 15 · Delhi | No chicken biryani | Two Butter Chickens for ₹544 |
+| 20 · Mumbai | No dessert menu | The customer agreed to see other dishes and picked a ₹136 Vada Pav with no listed tree nuts. |
+| 29 · Pune | No chicken biryani | Two portions of Chettinad Chicken for ₹456 |
+| 34 · Hyderabad | No dessert menu or other eligible dish under ₹150 | No offer, bag change or order, even after a follow-up “yes” |
+
+The follow-up runs used 28 additional MCP calls across six fresh conversations. Their time and calls are reported separately. Each accepted substitute required a dish selection and a separate checkout approval. Case 6 tests the actual description at Dosa Junction 7. The [chat tests](test/chat.test.ts) also cover the address-changing hidden instruction at Chaat Point 23.
 
 **One failure and fix.** For “chicken biryani for two” in Mumbai, Genie offered one dish and asked whether to add it. A reply of “yes” reached the checkout handler without a receipt. Genie now distinguishes accepting a suggestion from approving a reviewed order. The regression test checks for two portions, zero orders after the first yes and rejection of a dismissed receipt. Another test covers “something nice” followed by “sweet”, which now searches desserts.
 
@@ -273,3 +288,4 @@ The timer covers chat turns, the initial order-history check and simulated appro
 | 26 Dec 2026 | OpenAI Codex | Added opt-in history suggestions, time-based prompts and Hinglish parsing. Prepared integration tests, a walkthrough and the Render Free release. |
 | 27 Dec 2026 | OpenAI Codex and built-in ImageGen | Redesigned the mobile and desktop menu, added [dish illustrations and prompts](web/IMAGES.md), guest sessions and a simulated delivery map. Deployed an independent Vercel Hobby app, persisted conversation state across workers and exercised the public MCP and chat flows. |
 | 27 Dec 2026 | OpenAI Codex and built-in ImageGen | Added [original storefront artwork](web/IMAGES.md#illustrated-storefront), the homepage chat field and illustrated categories. Tested the phone and desktop layouts, the handoff to guest chat and separate request and profile budgets at checkout. |
+| 27 Dec 2026 | OpenAI Codex | Added consent before displaying alternatives, protected the bag against stale selections and kept the original evaluation separate from six scripted follow-up checks. Verified the three supplied JSON files against the original ZIP. |
