@@ -247,7 +247,6 @@ Run `npm run eval:genie` after `npm ci` and `npm run seed`. The [evaluation scri
 
 | Original evaluation on 27 Dec 2026 | Local result |
 | --- | --- |
-| Tasks completed | 34 of 40 (85%) |
 | Detected constraint violations | 0 |
 | Average MCP tool calls per task | 2.38 |
 | Mean elapsed time per task | 109 ms |
